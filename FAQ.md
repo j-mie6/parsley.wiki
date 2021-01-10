@@ -1,5 +1,5 @@
-# Frequently Asked Questions
+## Frequently Asked Questions
 TODO
 
-# Frequently Encountered Problems
+## Frequently Encountered Problems
 TODO

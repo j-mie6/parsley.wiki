@@ -1,1 +1,1 @@
-_Wiki refers to the latest version in the Parsley 2.x series._
+_The Wiki refers to the latest version in the Parsley 2.x series._
