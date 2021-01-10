@@ -3,21 +3,26 @@ In Parsley, everything resides within the `parsley` package, and the major entry
 [`parsley.Parsley`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley.html).
 There are a few modules of note:
 
-* [`parsley.Parsley`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley$.html):
+* [`parsley.Parsley`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley$.html):
   contains some of the basic and primitive combinators (at least those that aren't methods on
   parsers).
-* [`parsley.Combinator`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator$.html):
+* [`parsley.Combinator`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator$.html):
   contains handy combinators, this should be your first port of call
   when you want to do something but are not sure a combinator exists for it. At the very
   least, the `eof` combinator is very common.
-* [`parsley.Char`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char$.html):
+* [`parsley.Char`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char$.html):
   contains a variety of combinators which deal with characters, key ones include `char`,
   `satisfy` and `string`.
-* [`parsley.Implicits`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits$.html):
+* [`parsley.Implicits`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits$.html):
   contains the very useful implicit conversion combinators. In particular, importing `charLift`
   and `stringLift` allows you write character and string literals as if they were parsers
   themselves.
-* [`parsley.ExpressionParser`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser$.html):
+* [`parsley.ExpressionParser`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser$.html):
   contains the machinery needed to generate expression parsers for you based, at its simplest, on
   a table of operators in order of precedence. This is _well_ worth a look.
 
@@ -39,11 +44,17 @@ strict for Parsley's needs. To that end, Parsley uses _implicit classes_ to prov
 via extension methods (and at the same time creates a lazy receiver). These implicit classes can be found
 in the `parsley.Parsley` _object_ and are as follows:
 
-* `parsley.Parsley.LazyChooseParsley`:  defines the ternary combinator `?:`, where the receiver
+* [`parsley.Parsley.LazyChooseParsley`
+  ](https://javadoc.io/static/com.github.j-mie6/parsley_2.13/2.1.0/parsley/Parsley$$LazyChooseParsley.html):
+  defines the ternary combinator `?:`, where the receiver
   is the right-hand side (this is the effect of a trailing `:` in Scala's names).
-* `parsley.Parsley.MapParsley`: contains the `<#>` combinator but where the function is on the
+* [`parsley.Parsley.MapParsley`
+  ](https://javadoc.io/static/com.github.j-mie6/parsley_2.13/2.1.0/parsley/Parsley$$LazyMapParsley.html):
+  contains the `<#>` combinator but where the function is on the
   left-hand side.
-* `parsley.Parsley.LazyParsley`: This is **the** place to go and find the vast majority of the operator
+* [`parsley.Parsley.LazyParsley`
+  ](https://javadoc.io/static/com.github.j-mie6/parsley_2.13/2.1.0/parsley/Parsley$$LazyParsley.html):
+  this is **the** place to go and find the vast majority of the operator
   and method style combinators. It's so important it needs its own subsection!
 
 ### `parsley.Parsley.LazyParsley`: The Parsley Workhorse
