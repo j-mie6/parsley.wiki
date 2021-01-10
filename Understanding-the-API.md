@@ -4,25 +4,25 @@ In Parsley, everything resides within the `parsley` package, and the major entry
 There are a few modules of note:
 
 * [`parsley.Parsley`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley\$.html):
   contains some of the basic and primitive combinators (at least those that aren't methods on
   parsers).
 * [`parsley.Combinator`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator\$.html):
   contains handy combinators, this should be your first port of call
   when you want to do something but are not sure a combinator exists for it. At the very
   least, the `eof` combinator is very common.
 * [`parsley.Char`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char\$.html):
   contains a variety of combinators which deal with characters, key ones include `char`,
   `satisfy` and `string`.
 * [`parsley.Implicits`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits\$.html):
   contains the very useful implicit conversion combinators. In particular, importing `charLift`
   and `stringLift` allows you write character and string literals as if they were parsers
   themselves.
 * [`parsley.ExpressionParser`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser\$.html):
   contains the machinery needed to generate expression parsers for you based, at its simplest, on
   a table of operators in order of precedence. This is _well_ worth a look.
 
