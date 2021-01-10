@@ -82,8 +82,8 @@ import parsley.Parsley.LazyParsley
 import parsley.Char.char
 import parsley.Implicits.charLift
 
-val p = new LazyParsley(char('a')) #> 7
-val q = new LazyParsley(charLift('a')) #> 7
+val p = new LazyParsley(char('a'))(identity[Parsley[Char]]) #> 7
+val q = new LazyParsley('a')(charLift) #> 7
 println(charLift('c').runParser("c"))
 ```
 
