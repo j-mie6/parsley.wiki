@@ -74,8 +74,8 @@ val q/*: Parsley[Int]*/ = 'a' #> 7
 println('c'.runParser("c"))
 ```
 
-How is it possible that `#>` worked on `Char`? Well, Scala will elaborate this into the following
-program:
+How is it possible that `#>` worked on `Char`? Well, the Scala compiler will elaborate this into
+the following program:
 
 ```scala
 import parsley.Parsley.LazyParsley
@@ -89,4 +89,12 @@ println(charLift('c').runParser("c"))
 
 Fear not: the `LazyParsley` is a so-called _value class_ (which means it extends `AnyVal`), and so
 the object isn't actually constructed at runtime. It's more like
-`LazyParsley.extension_#>(charLift('a'), 7)` in principal. This code works because both `parsley.Implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope. However, you may write your own implicit conversion from other types (or even for `Char`) to add additional functionality and tailor to your needs.
+`LazyParsley.extension_#>(charLift('a'), 7)` in principal. This code works because both
+`parsley.Implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
+implicit resolution. However, you may write your own implicit conversion from other types
+(or even for `Char`) to add additional functionality and tailor to your needs. You can also write
+your own method based combinators using your own implicit class similar to this one.
+
+Don't worry too much if you don't understand how this works under the hood, just be aware that the
+"operator" combinators are provided by the `LazyParsley` class, and you can find them within its
+documentation.
