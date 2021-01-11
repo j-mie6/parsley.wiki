@@ -4,25 +4,25 @@ In Parsley, everything resides within the `parsley` package, and the major entry
 There are a few modules of note:
 
 * [`parsley.Parsley`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley\$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley$.html):
   contains some of the basic and primitive combinators (at least those that aren't methods on
   parsers).
 * [`parsley.Combinator`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator\$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator$.html):
   contains handy combinators, this should be your first port of call
   when you want to do something but are not sure a combinator exists for it. At the very
   least, the `eof` combinator is very common.
 * [`parsley.Char`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char\$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char$.html):
   contains a variety of combinators which deal with characters, key ones include `char`,
   `satisfy` and `string`.
 * [`parsley.Implicits`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits\$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits$.html):
   contains the very useful implicit conversion combinators. In particular, importing `charLift`
   and `stringLift` allows you write character and string literals as if they were parsers
   themselves.
 * [`parsley.ExpressionParser`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser\$.html):
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser$.html):
   contains the machinery needed to generate expression parsers for you based, at its simplest, on
   a table of operators in order of precedence. This is _well_ worth a look.
 
@@ -87,8 +87,8 @@ val q = new LazyParsley('a')(charLift) #> 7
 println(charLift('c').runParser("c"))
 ```
 
-Fear not: the `LazyParsley` is a so-called _value class_ (which means it extends `AnyVal`), and so
-the object isn't actually constructed at runtime. It's more like
+Fear not: Scala makes an effort not to construct implicit classes at runtime, so the
+`LazyParsley` class has little overhead. It's more like
 `LazyParsley.extension_#>(charLift('a'), 7)` in principal. This code works because both
 `parsley.Implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
 implicit resolution. However, you may write your own implicit conversion from other types
