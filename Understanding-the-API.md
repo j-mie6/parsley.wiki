@@ -7,29 +7,34 @@ There are a few modules of note:
   ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley$.html):
   contains some of the basic and primitive combinators (at least those that aren't methods on
   parsers).
-* [`parsley.Combinator`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Combinator$.html):
+* [`parsley.combinator`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/combinator$.html):
   contains handy combinators, this should be your first port of call
   when you want to do something but are not sure a combinator exists for it. At the very
   least, the `eof` combinator is very common.
-* [`parsley.Char`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Char$.html):
+* [`parsley.character`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/character$.html):
   contains a variety of combinators which deal with characters, key ones include `char`,
   `satisfy` and `string`.
-* [`parsley.Implicits`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Implicits$.html):
+* [`parsley.implicits`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/implicits$.html):
   contains the very useful implicit conversion combinators. In particular, importing `charLift`
   and `stringLift` allows you write character and string literals as if they were parsers
-  themselves.
-* [`parsley.ExpressionParser`
-  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/ExpressionParser$.html):
+  themselves. There are also implicit classes here which extend functions of any arity with a
+  corresponding `.lift` method, instead of using the `liftN` functions.
+* [`parsley.expr`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/expr.html):
   contains the machinery needed to generate expression parsers for you based, at its simplest, on
-  a table of operators in order of precedence. This is _well_ worth a look.
+  a table of operators in order of precedence. This is _well_ worth a look (this is covered in
+  detail in:
+  [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)).
 
 Other than these, the class
-[`parsley.TokenParser`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/TokenParser.html)
+[`parsley.token.Lexer`
+](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/token/Lexer.html)
 contains useful functionality when instantiated with a
-[`parsley.LanguageDef`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/LanguageDef.html)
+[`parsley.token.LanguageDef`
+](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/token/LanguageDef.html)
 instance. However, most of the combinators it provides as part of this package are tailored to
 the original Parsec library, so integer literals and string literals are parsed according to the
 Haskell specification. However, many of the combinators are fully configurable, and, in many
@@ -66,8 +71,8 @@ a parser. Let's take a concrete example:
 
 ```scala
 import parsley.Parsley.LazyParsley
-import parsley.Char.char
-import parsley.Implicits.charLift
+import parsley.character.char
+import parsley.implicits.charLift
 
 val p/*: Parsley[Int]*/ = char('a') #> 7
 val q/*: Parsley[Int]*/ = 'a' #> 7
@@ -79,8 +84,8 @@ the following program:
 
 ```scala
 import parsley.Parsley.LazyParsley
-import parsley.Char.char
-import parsley.Implicits.charLift
+import parsley.character.char
+import parsley.implicits.charLift
 
 val p = new LazyParsley(char('a'))(identity[Parsley[Char]]) #> 7
 val q = new LazyParsley('a')(charLift) #> 7
@@ -90,7 +95,7 @@ println(charLift('c').runParser("c"))
 Fear not: Scala makes an effort not to construct implicit classes at runtime, so the
 `LazyParsley` class has little overhead. It's more like
 `LazyParsley.extension_#>(charLift('a'), 7)` in principal. This code works because both
-`parsley.Implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
+`parsley.implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
 implicit resolution. However, you may write your own implicit conversion from other types
 (or even for `Char`) to add additional functionality and tailor to your needs. You can also write
 your own method based combinators using your own implicit class similar to this one.
