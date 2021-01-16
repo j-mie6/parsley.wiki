@@ -12,7 +12,7 @@ subtraction and multiplication with the standard precedences and left associativ
 
 Here, the precedence is encoded by the fact that `<expr>` contains `<term>`, but `<term>`
 only contains `<atom>`. The `<expr>` on the left of the `'+'` denotes that addition binds
-more tightly to the right, which is what we expect.
+more tightly to the left, which is what we expect.
 
 ## The Problem with Left-Recursion
 For a first attempt, let's directly translate this grammar into Parsley (for now, we'll
