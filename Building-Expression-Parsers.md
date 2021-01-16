@@ -116,7 +116,7 @@ This is a _lot_ smaller! The way `precedence` works is that it is first provided
 `atom` of the expression, and then each precedence level in turn (as many as needed),
 starting with the tightest binding operators. These levels are provided in the `Ops`, which
 take a fixity, and then any number of parsers which return functions matching the fixity given.
-Under the hood it well form the same nested chains that were used in the previous section.
+Under the hood it will form the same nested chains that were used in the previous section.
 In essence, there is no practical difference between the two implementations.
 
 As mentioned before, the fixity given to `Ops` influences what type the operators need to have.
