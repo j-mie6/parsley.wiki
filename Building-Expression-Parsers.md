@@ -126,7 +126,7 @@ this is all you'll need to know.
 
 ### Path-Dependent Typing and `Ops`/`GOps`
 To support the advertised behaviour that the type of an operator depends on the fixity it has
-the `Fixity` trait has an _abstract_ type called `GOp`, which you will have seen in the
+the `Fixity` trait has an _abstract type_ called `GOp`, which you will have seen in the
 documentation for `GOps`, as well as a simpler `Op` type used by `Ops`. Let's take the machinery
 behind the simpler `Ops` as an example.
 
@@ -137,7 +137,7 @@ sealed trait Fixity {
 }
 
 object Ops {
-    def apply[A](fixity: Fixity)(ops: Parsley[fixity.Op[A]]*): Ops[A, A]
+    def apply[A](fixity: Fixity)(ops: Parsley[fixity.Op[A]]*): Ops[A, A] = ???
 }
 ```
 
@@ -170,7 +170,7 @@ parsers to consume and produce different types (which in turn requires the expli
 use of `Levels`).
 
 ### What is `GOps` anyway?
-In rare circumstances, it might be desirable to change the type of the parsers at
+In some circumstances, it might be desirable to change the type of the parsers at
 each layer of the precedence table. This allows for a more strongly-typed AST, for
 example. Compared to Haskell, this can be easily achieved in Scala using sub-typing.
 
@@ -193,6 +193,7 @@ The magic of sub-typing means that `Number(10)` is a valid value of type `Expr`.
 being said, we have a guarantee that an expression can only be found inside a `Mul`
 if it is wrapped in `Parens`. In this form, `precedence` works just as it did before,
 as when `A <: B`, `(B, A) => B <: (B, B) => B` and this matches the types of chains fine.
+Indeed, this is the recommended way of doing this!
 
 However, there may be cases where the sub-typing is undesirable,
 or otherwise not possible (for example, in Haskell) but we still want these strongly
