@@ -1,7 +1,9 @@
 Expression parsing is a ubiquitous problem in parsing. It concerns the correct reading of
-operators and values, which are usually organised into precedence and fixities. For example,
-this is a grammar for reading simple expressions consisting of numbers, brackets, addition,
-subtraction and multiplication with the standard precedences and left associativity.
+operators and values, which are usually organised into precedence and fixities (which for the
+purposes of this page are both a fixity _and_ the associativity: infix-left, infix-right,
+prefix and postfix). For example, this is a grammar for reading simple expressions consisting
+of numbers, brackets, addition, subtraction and multiplication with the standard precedences
+and left associativity.
 
 ```bnf
 <number> ::= <digit>*
