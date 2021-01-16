@@ -67,45 +67,10 @@ Ops) objects. Since `GOps` now encapsulates the logic for all four of
 `Lefts`, `Rights`, `Postfixes`, and `Prefixes`; and `Ops` encapsulates
 both `Infixes` and `Unaries`; the new `Fixity` trait is used to provide
 the correct type to any given `Ops`/`GOps`. This is achieved by using
-_path-dependent typing_. In short:
-
-```scala
-trait Fixity {
-    type GOp[-A, B]
-    type Op[A] = GOp[A, A]
-}
-
-object Ops {
-    def apply[A](fixity: Fixity)(ops: Parsley[fixity.Op[A]]*): Ops[A, A]
-}
-```
-This is saying that the types of the parsers we pass to a call to `Ops.apply`
-should depend on the type of the `Op` supported by the `fixity`. For instance
-, let's take `InfixL` and `Prefix`:
-
-```scala
-case object InfixL extends Fixity {
-    type GOp[-A, B] = (B, A) => B   //and so `InfixL.Op[A] = (A, A) => A`
-}
-case object Prefix extends Fixity {
-    type GOp[-A, B] = B => B        //and so `Prefix.Op[A] = A => A`
-}
-```
-
-Now observe the types of the partial applications of `Ops.apply` to the different
-fixities:
-
-```scala
-def infixLefts[A](ops: Parsley[(A, A) => A]): Ops[A, A] =
-  Ops(InfixL)(ops: _*)
-def prefixes[A](ops: Parsley[A => A]): Ops[A, A] =
-  Ops(Prefix)(ops: _*)
-```
-
-The path-dependent type of `fixity.Op[A]` allows the types of the parsers to change
-accordingly. There is a similar story for the `GOps` object, except it allows the
-parsers to consume and produce different types (which in turn requires the explicit
-use of `Levels`).
+_path-dependent typing_. In short, this means that the specific `Fixity`
+used changes the type of the operators that are provided to `Ops`/`GOps` (see
+[Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)
+for more detail).
 
 Here is two full examples that show how the `new-style` and `old-style` expression
 parsers are related to eachother:
