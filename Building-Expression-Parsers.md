@@ -127,9 +127,9 @@ If you want to know more about this, see the next sub-section. But, for most pra
 this is all you'll need to know.
 
 ### Path-Dependent Typing and `Ops`/`GOps`
-To support the advertised behaviour that the type of an operator depends on the fixity it has
-the `Fixity` trait has an _abstract type_ called `GOp`, which you will have seen in the
-documentation for `GOps`, as well as a simpler `Op` type used by `Ops`. Let's take the machinery
+To support the advertised behaviour that the type of an operator depends on the fixity it has,
+the `Fixity` trait has an _abstract type_ called `GOp` - which you will have seen in the
+documentation for `GOps` - as well as a simpler `Op` type used by `Ops`. Let's take the machinery
 behind the simpler `Ops` as an example.
 
 ```scala
@@ -161,9 +161,9 @@ focus on the corresponding `Op[A]` types instead. Now observe the types of the
 partial applications of `Ops.apply` to the different fixities:
 
 ```scala
-def infixLefts[A](ops: Parsley[(A, A) => A]): Ops[A, A] =
+def infixLefts[A](ops: Parsley[(A, A) => A]*): Ops[A, A] =
   Ops(InfixL)(ops: _*)
-def prefixes[A](ops: Parsley[A => A]): Ops[A, A] =
+def prefixes[A](ops: Parsley[A => A]*): Ops[A, A] =
   Ops(Prefix)(ops: _*)
 ```
 
