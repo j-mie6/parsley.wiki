@@ -194,9 +194,10 @@ case class Parens(x: Expr) extends Atom
 
 The magic of sub-typing means that `Number(10)` is a valid value of type `Expr`. That
 being said, we have a guarantee that an `Expr` can only be found inside a `Mul`
-if it is wrapped in `Parens`: since `Expr` is not a subtype of `Term` or `Atom`, `Mul(Add(Number(6), Number(7)), Number(8))` does _not_ type-check! In this form, `precedence` works just as it did before,
-as when `A <: B`, `(B, A) => B <: (B, B) => B` and this matches the types of chains fine.
-Indeed, this is the recommended way of doing this!
+if it is wrapped in `Parens`: since `Expr` is not a subtype of `Term` or `Atom`,
+`Mul(Add(Number(6), Number(7)), Number(8))` does _not_ type-check! In this form, `precedence`
+works just as it did before, as when `A <: B`, `(B, A) => B <: (B, B) => B` and this matches the
+types of chains fine. Indeed, this is the recommended way of doing this!
 
 However, there may be cases where the sub-typing is undesirable,
 or otherwise not possible (for example, in Haskell) but we still want these strongly
@@ -284,7 +285,11 @@ case class Number(x: Int) extends Expr
 
 Notice that `LOp(LOp(Number(6), 5), 4)` is ok, because the right hand argument to `LOp` is always an
 `Int` and the left-hand argument is always an expression. In the case of `6`, `Int` is not an `Expr`,
-so we wrap it up in the `Number` constructor. So, for `LOp`, if we take `A = Int` and `B = Expr`, it has the shape `(B, A) => B`. On the other hand, `ROp(ROp(Number(6), 5), 4)` is not ok, because `ROp(...)` is not an `Int`! This justifies the `(A, B) => B` type: like-expressions can appear on the right, but not the left. The level for this would be `GOp[Int, Expr](InfixL)('@' #> LOp)(Number)` or `GOp[Int, Expr](InfixR)('@' #> ROp)(Number)` (notice that switching them round wouldn't type-check!)
+so we wrap it up in the `Number` constructor. So, for `LOp`, if we take `A = Int` and `B = Expr`,
+it has the shape `(B, A) => B`. On the other hand, `ROp(ROp(Number(6), 5), 4)` is not ok, because
+`ROp(...)` is not an `Int`! This justifies the `(A, B) => B` type: like-expressions can appear on the
+right, but not the left. The level for this would be `GOp[Int, Expr](InfixL)('@' #> LOp)(Number)` or
+`GOp[Int, Expr](InfixR)('@' #> ROp)(Number)` (notice that switching them round wouldn't type-check!)
 
 For `Prefix` and `Postfix` it's a similar story:
 
@@ -296,4 +301,5 @@ case class Literal(b: Boolean) extends BoolExpr
 
 We would like to be able to write `Not(Not(Literal(False)))`, which means that `Not` needs to accept
 the same type as itself. This explains `B => B`, and in this case, the booleans themselves need to be
-wrapped up with `Literal` of shape `A => B`. This is the same role of `Number` before, which also has shape `A => B`. The level for this would be `GOp[Boolean, BoolExpr]("not" #> Not)(Literal)`.
+wrapped up with `Literal` of shape `A => B`. This is the same role of `Number` before, which also has
+shape `A => B`. The level for this would be `GOp[Boolean, BoolExpr]("not" #> Not)(Literal)`.
