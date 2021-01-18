@@ -69,8 +69,8 @@ val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 val add = (x: Int, y: Int) => x + y
 val sub = (x: Int, y: Int) => x - y
 
-// chain.left1(p: Parsley[Int], op: Parsley[(Int, Int) => Int])
-// (p: Parsley[A]) #> (x: B): Parsley[B]
+// chain.left1(p: Parsley[A], op: Parsley[(A, A) => A]): Parsley[A]
+// (_ #> _): (p: Parsley[A], x: B): Parsley[B] - Think of it like `p ~> pure(x)`!
 lazy val expr: Parsley[Int] = chain.left1(term, '+' #> add <|> '-' #> sub)
 val term                    = chain.left1[Int, Int](atom, '*' #> (_ * _))
 val atom                    = '(' *> expr <* ')' <|> number

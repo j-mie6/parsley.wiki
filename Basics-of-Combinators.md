@@ -278,3 +278,10 @@ usually there are choices to be made along the way.
 ### Example: Parsing Boolean Expressions
 
 ### Higher-Order Example: Defining `many`
+
+## What Next?
+The next logical step once you've digested this page, is to go and have a play around yourself! When
+you feel ready, you should take a look at the
+[Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)
+page to start seeing how recursive parsers can go wrong, and what the typical strategies are of
+addressing this.
