@@ -26,9 +26,10 @@ The `Parsley` type is the type of parsers. The type parameter `Char` here repres
 the parser will return when it has been executed using `runParser(input)`. Soon we will see an
 example with a different type. Parsers, when executed, return a `Result[A]` for whatever `A` the
 parser returned: this is one of `Success` containing the value or `Failure` containing an error
-message. This is the basic workflow when using parsers. The `anyChar` parser isn't particularly
-useful though, so lets match specific characters instead and parse _two_ of them this time.
-Again, the regex for this would be `(ab)`.
+message. This is the basic workflow when using parsers. The `anyChar` parser will read any single
+character, no matter what (so long as there is one to read). It isn't particularly useful though,
+so lets match specific characters instead and parse _two_ of them this time. The regex for this
+would be `(ab)`.
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -44,12 +45,12 @@ A few new things have appeared in this new example. Firstly, notice that, unlike
 now importing `Parsley._`, which enables the operators on parsers (to understand why this is, you
 can read [Understanding the API](https://github.com/j-mie6/Parsley/wiki/Understanding-the-API)).
 The `char` combinator is also new: given a specific character it will parse that character only.
-We'll see how you can define this and `anyChar` in terms of another simpler combinator soon.
+We'll see how you can define this and `anyChar` in terms of another, more general, combinator soon.
 Notice that the type of `ab` is no longer just a `Parsley[Char]`, but a `Parsley[(Char, Char)]`:
 this is due to the `<~>` combinator with the following type (in a psuedo-syntax, for simplicity).
 
 ```scala
-<~>: (p: Parsley[A], q: Parsley[B]) => Parsley[(A, B)]
+(_ <~> _): (p: Parsley[A], q: Parsley[B]) => Parsley[(A, B)]
 ```
 
 What this combinator does (pronounced "paired") is that it first parses `p`, then `q` afterwards
@@ -58,8 +59,8 @@ then this would have type `Parsley[((Char, Char), Char)]`. This is the first exa
 combinator. There are two other combinators that look similar:
 
 ```scala
-~>: (p: Parsley[A], q: Parsley[B]) => Parsley[B]
-<~: (p: Parsley[A], q: Parsley[B]) => Parsley[A]
+(_ ~> _): (p: Parsley[A], q: Parsley[B]) => Parsley[B]
+(_ <~ _): (p: Parsley[A], q: Parsley[B]) => Parsley[A]
 ```
 
 They are pronounced `then` and `then discard` respectively. Again, they both parse both `p` and then
@@ -101,10 +102,10 @@ of the combinators it supports out of the box, so do hunt around before reinvent
 ### Changing the result type
 It's all well and good being able to sequence together reading single characters, but this doesn't
 exactly scale well to larger, more complex, parsers. Indeed, it's likely we aren't interested in an
-increasing deeper nested tuple! A good starting point for this is the humble `map` combinator:
+increasing deeply nested tuple! A good starting point for this is the humble `map` combinator:
 
 ```scala
-map: (p: Parsley[A], f: A => B) => Parsley[B]
+(_.map(_)): (p: Parsley[A], f: A => B) => Parsley[B]
 ```
 
 This can be used to change the result of a parser `p` with the parser `f`, presumably into something
@@ -120,7 +121,7 @@ digit.runParser("1") // returns Success(1)
 ```
 
 Here we can see that the digit parser is no longer type `Parsley[Char]` but type `Parsley[Int]`.
-This is because the `_.asDigit` method on `Char` returns an `Int`. To reinforce how this works,
+This is because the `asDigit` method on `Char` returns an `Int`. To reinforce how this works,
 let's see how `~>` and `<~` can be made out of a combination of `<~>` and `map`:
 
 ```scala
@@ -150,7 +151,7 @@ For instance, `map` is actually the same as a `lift1`. And above we can see that
 implement a bunch of useful combinators. In particular, let's see how we can use `<::>` to implement
 a way of reading `String`s instead of just `Char`s!
 
-### Putting the pieces together
+### Putting the pieces together: Building `string`
 Our new challenge is going to be making an implementation of the `string` combinator. Obviously,
 this combinator already exists in the library, so we can play around with it first to see how it
 works:
@@ -164,6 +165,7 @@ abc.runParser("abc") // returns Success("abc")
 abc.runParser("abcd") // returns Success("abc")
 abc.runParser("ab") // returns Failure(..)
 abc.runParser("a bc") // returns Failure(..)
+abc.runParser("dabc") // returns Failure(..)
 ```
 
 Notice how the result of the parser is a string. The `string` combinator reads a specific string
@@ -179,7 +181,6 @@ import parsley.character.{char, string}
 (string "abc" <~> char 'd').runParser("abcd") // returns Success(("abc", 'd'))
 ```
 
-### A Full Example: Building `string`
 Now let's start building the `string` combinator from scratch! Bear in mind, that unlike in Haskell,
 a Scala string is not `List[Char]` but is the Java `String`. This makes it a little more annoying to
 implement, since we'll have to convert a `List[Char]` into a `String` at the end, with `map`.
@@ -261,3 +262,19 @@ results, so next up is looking at _choice_.
 ## Part II: Choice and Handling Failure
 Most practical parsers aren't just a straight line like `string` or reading a bunch of characters,
 usually there are choices to be made along the way.
+
+### Alternatives
+
+### Backtracking
+
+### Lookahead
+
+## Interlude: Basic Regex Parser Examples
+
+## Part III: Recursive Context-Free Parsers
+
+### Recursion via Laziness
+
+### Example: Parsing Boolean Expressions
+
+### Higher-Order Example: Defining `many`
