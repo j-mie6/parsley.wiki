@@ -78,7 +78,7 @@ has the following type:
 def satisfy(predicate: Char => Boolean): Parsley[Char]
 
 def char(c: Char): Parsley[Char] = satisfy(_ == c)
-def anyChar: Parsley[Char] = satisfy(_ => true)
+val anyChar: Parsley[Char] = satisfy(_ => true)
 ```
 
 The combinator `satisfy` takes a function, and will read a character when the predicate returns
@@ -269,7 +269,7 @@ usually there are choices to be made along the way.
 
 ### Lookahead
 
-## Interlude: Basic Regex Parser Examples
+## Interlude: Regex Parser Examples
 
 ## Part III: Recursive Context-Free Parsers
 
