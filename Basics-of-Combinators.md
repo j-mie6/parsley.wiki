@@ -7,6 +7,25 @@ will touch on both of those ideas. Another advantage is that there is less boile
 with _some_ parser generators: you don't need to convert between the AST the generator produces and
 your own, you can parse straight into the desired type.
 
+### Contents
+* [Part I: Basic Combinators and Sequencing](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#part-i-basic-combinators-and-sequencing)
+  * [What ties `char` and `anyChar` together](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#what-ties-char-and-anychar-together)
+  * [Changing the result type](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#changing-the-result-type)
+  * [Putting the pieces together: Building `string`](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#putting-the-pieces-together-building-string)
+  * [Part I takewaways](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#takeaways)
+* [Part II: Choice and Handling Failure](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#part-ii-choice-and-handling-failure)
+  * [Alternatives](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#alternatives)
+  * [Backtracking](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#backtracking)
+  * [Lookahead](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#lookahead)
+  * [Part II takeaways]()
+* [Interlude: Regex Parser Examples](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#interlude-regex-parser-examples)
+* [Part III: Recursive Context-Free Parsers](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#part-iii-recursive-context-free-parsers)
+  * [Recursion via Laziness](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#recursion-via-laziness)
+  * [Example: Parsing Boolean Expressions](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#example-parsing-boolean-expressions)
+  * [Higher-Order Example: Defining `many`](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#higher-order-example-defining-many)
+
+<a name="headers"/>
+
 ## Part I: Basic Combinators and Sequencing
 We'll start really basic: just reading a character or two and seeing how to combine the results
 using _combinators_. For a first look, we will just parse one of any character. If you are familar
@@ -264,10 +283,14 @@ Most practical parsers aren't just a straight line like `string` or reading a bu
 usually there are choices to be made along the way.
 
 ### Alternatives
+When parsers fail to recognise some input, most of the time, there is an alternative branch that
+could have been taken instead.
 
 ### Backtracking
 
 ### Lookahead
+
+#### Takeaways
 
 ## Interlude: Regex Parser Examples
 
@@ -278,6 +301,8 @@ usually there are choices to be made along the way.
 ### Example: Parsing Boolean Expressions
 
 ### Higher-Order Example: Defining `many`
+
+#### Takeaways
 
 ## What Next?
 The next logical step once you've digested this page, is to go and have a play around yourself! When
