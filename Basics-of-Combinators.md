@@ -481,7 +481,10 @@ debug trace. You only need to use `attempt` where you know that two branches sha
 edge. Knowing when to do this is just based on practice. Adding an `attempt` never makes a parser
 _wrong_, but it can make the error messages worse, and also excessive backtracking can increase
 the time complexity of the parser significantly. If you know that if a branch consumes input and
-fails then its alternatives wouldn't succeed either, then you shouldn't be using `attempt`.
+fails then its alternatives wouldn't succeed either, then you shouldn't be using `attempt`. It is
+also useful to make a specific sub-parser behave has as if it were indivisible: think reading
+keywords, which are all or nothing. The `token` combinator can be useful for this
+in `parsley.character`.
 
 To make it a little nicer, there is the `<\>` combinator such that `p <\> q == attempt(p) <|> q`.
 The way you can remember this is that the input from the left slides down the bar to get to the
@@ -560,6 +563,72 @@ consumed input, that input _remains consumed_. However, `notFollowedBy` never co
 * Negative and positive look-ahead can be done with `lookAhead` and `notFollowedBy`
 
 ## Interlude: Regex Parser Examples
+Before we move on to slightly more realistic parsing problems that can't just be captured by
+regex, we'll consolidate what we've seen so far by writing a few parsers for some regular
+expressions. For all of these examples, I'll simplify it by using `void`, which ignores the result
+of a parser and replaces it with `(): Unit`. This turns our parsers into _recognisers_. I'll
+also be introducing a couple of new ideas so we can complete the functionality we need to properly
+capture regex (namely the equivalents of optional `?`, zero-or-more `*` and one-or-more `+`). Let's
+start there:
+
+```scala
+// This is the regex *
+def many[A](p: Parsley[A]): Parsley[List[A]]
+def skipMany(p: Parsley[_]): Parsley[Unit] = void(many(p)) // in reality, it wouldn't build the list
+
+// This is the regex +
+def some[A](p: Parsley[A]): Parsley[List[A]] = p <::> many(p)
+def skipSome(p: Parsley[_]): Parsley[Unit] = p *> skipMany(p)
+
+// This is the regex ?
+def optionally[A](p: Parsley[A], x: A): Parsley[A] = p #> x <|> pure(x)
+def optional(p: Parsley[_]): Parsley[Unit] = optionally(p, ())
+def option[A](p: Parsley[A]): Parsley[Option[A]] = p.map(Some(_)) <|> pure(None)
+
+// This is the regex [^ .. ]
+def noneOf[A](cs: Char*): Parsley[Char] = satisfy(!cs.contains(_))
+```
+
+With the exception of `many`, which we can't define just yet, all of these handy combinators are
+implemented with everything we've seen so far. You can find them all, and many more, in
+`parsley.combinator`.
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.combinator.{many, some, optional, eof}
+import parsley.implicits.{charLift, stringLift, voidImplicitly}
+import parsley.character.{noneOf, oneOf, anyChar}
+
+// regex .at
+val r1: Parsley[Unit] = anyChar *> "at"
+
+// regex [hc]at
+val r2: Parsley[Unit] = oneOf('h', 'c') *> "at"
+
+// regex [^hc]at
+val r3: Parsley[Unit] = noneOf('h', 'c') *> "at"
+
+// regex [hc]at$
+val r4: Parsley[Unit] = oneOf('h', 'c') *> "at" *> eof
+
+// regex s.*
+val r5: Parsley[Unit] = 's' *> many(anyChar)
+
+// regex [hc]?at
+val r6: Parsley[Unit] = optional(oneOf('h', 'c')) *> "at"
+
+// regex [hc]+at
+val r7: Parsley[Unit] = some(oneOf('h', 'c')) *> "at"
+
+// regex h(i|ello|ey)( world)?(\!|\.)?
+val r8: Parsley[Unit] = 'h' *> ("i" <|> "ello" <\> "ey") *>
+                        optional(" world") *>
+                        optional('!' <|> '.')
+```
+
+Have a play around with those in a REPL and make sure you understand how they work and what inputs
+they will succeed on. I've written the type explictly here so that the `voidImplicitly` function
+will fire and make them all the right type.
 
 ## Part III: Recursive Context-Free Parsers
 
