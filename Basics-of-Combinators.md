@@ -482,8 +482,8 @@ edge. Knowing when to do this is just based on practice. Adding an `attempt` nev
 _wrong_, but it can make the error messages worse, and also excessive backtracking can increase
 the time complexity of the parser significantly. If you know that if a branch consumes input and
 fails then its alternatives wouldn't succeed either, then you shouldn't be using `attempt`. It is
-also useful to make a specific sub-parser behave has as if it were indivisible: think reading
-keywords, which are all or nothing. The `token` combinator can be useful for this
+also useful to make a specific sub-parser behave as if it were indivisible: think reading
+keywords, which are all or nothing. The `token` combinator can be useful for this and is found
 in `parsley.character`.
 
 To make it a little nicer, there is the `<\>` combinator such that `p <\> q == attempt(p) <|> q`.
