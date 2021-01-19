@@ -635,10 +635,168 @@ they will succeed on. I've written the type explictly here so that the `voidImpl
 will fire and make them all the right type.
 
 ## Part III: Recursive Context-Free Parsers
+Everything we've seen so far has been as powerful as a regular expression. While regular expressions
+are certainly useful for writing lexers they are normally not powerful enough to parse the syntax
+of a programming language. It's worth nothing here that, _usually_, parser combinators don't make
+a distinction between lexing and parsing: you build your lexers out of the combinators and then use
+them in the parser. That has some advantages, but it does mean that backtracking is more expensive
+than it would otherwise be in a parser with a dedicated lexing phase. The reason this is considered
+good style is because of the higher-order nature of parser combinators: parsers are a first-class
+value that can be manipulated freely by the combinators, as opposed to more rigid grammar rules and
+terminals.
+
+In this section, we'll explore how to extend the knowledge we've already built to start writing more
+complex parsers with recursive control-flow: this is sufficient to parse context-free grammars. It
+just takes the addition of the `flatMap` combinator to recover context-sensitive grammars from this,
+but grammars that require `flatMap` are rare in practice, so I won't touch on it here.
 
 ### Recursion via Laziness
+Writing recursive parsers is, fortunately, quite straight-forward but it does rely on Scala's _lazy
+value_ feature. Let's start with the classic matching brackets parser (which cannot be parsed
+with regex:
+[here](https://stackoverflow.com/questions/1732348/regex-match-open-tags-except-xhtml-self-contained-tags)
+comes to mind...):
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.charLift
+import parsley.combinator.{skipMany, eof}
+
+lazy val matching: Parsley[Unit] = skipMany('(' *> matching <* ')')
+val onlyMatching = matching <* eof
+
+onlyMatching.runParser("") // succeeds
+onlyMatching.runParser("(") // fails
+onlyMatching.runParser("()") // succeeds
+onlyMatching.runParser("()()()") // succeeds
+onlyMatching.runParser("(((())))") // succeeds
+onlyMatching.runParser("(((()))()()(()))") // succeeds
+onlyMatching.runParser("(((()))(()()(()))") // fails
+```
+
+There's a bit to unpack here! Firstly, the type ascription here on `matching` isn't optional: when
+we write recursive parsers, at least one thing in the recursive _group_ needs to have a type, since
+scala cannot infer the types of recursive functions (or in this case values). The `lazy` keyword
+here makes the `matching` parser only evaluated on demand. In this case that will be in the
+`onlyMatching` parser, which is only a `val`. The reason this is important is that it means that
+the reference to `matching` _inside_ the parser isn't forced immediately, causing an infinite loop.
+That being said, every combinator in Parsley is defined using lazy function arguments (including a
+lazy `this` for methods), so sometimes it isn't actually necessary to get the right behaviour.
+
+My advice is to use `lazy val` whenever you do write a parser that references itself, even
+indirectly. If your parser infinite loops before running it, you'll know you've missed one: but
+there are other, more obscure symptoms. Laziness is also important when you need to forward reference
+another parser. Here is an example:
+
+```scala
+lazy val q = ??? *> p
+lazy val p = ???
+
+// vs
+
+val p = ???
+val q = ??? *> p
+```
+
+Usually, the parsers can be re-ordered so that their definitions do not "cross over" each other
+in the words of scalac. But when writing recursive parsers with multiple parts you may need to use
+`lazy val` to get scalac to accept the ordering. This can also depend on whether or not they are
+defined locally in a function or as attributes of a class. Indeed, the above example is fine if
+`p` and `q` are both attributes of a class, even without `lazy val`!
+
+**Much** more importantly, however is noticing that when parsers _are_ recursive, they absolutely
+**must** be references (i.e. `val`). A recursive parser using `def` _will_, without question,
+infinite loop. This is because Parsley will need the recursive point to be the same physical object
+as the original definition. When using a `def`, each time recursion is encountered it will create
+a new object and generate a truly infinite parser, instead of a cyclic one. We'll see an example of
+where we need to be careful about this later.
+
+Before we move on with a more fleshed out example, I want to annotate the `matching` parser with
+`debug` to give you a sense of how recursive parsing works out (I marked both parentheses and the
+`matching` parser itself):
+
+```
+scala> onlyMatchingDebug.runParser("(()(()))")
+>matching> (1, 1): (()(()
+                   ^
+  >left> (1, 1): (()(()
+                 ^
+  <left< (1, 2): (()(()) Good
+                  ^
+  >matching> (1, 2): (()(())
+                      ^
+    >left> (1, 2): (()(())
+                    ^
+    <left< (1, 3): (()(()))• Good
+                     ^
+    >matching> (1, 3): (()(()))•
+                         ^
+      >left> (1, 3): (()(()))•
+                       ^
+      <left< (1, 3): (()(()))• Fail
+                       ^
+    <matching< (1, 3): (()(()))• Good
+                         ^
+    >right> (1, 3): (()(()))•
+                      ^
+    <right< (1, 4): (()(()))• Good
+                       ^
+    >left> (1, 4): (()(()))•
+                      ^
+    <left< (1, 5): (()(()))• Good
+                       ^
+    >matching> (1, 5): (()(()))•
+                           ^
+      >left> (1, 5): (()(()))•
+                         ^
+      <left< (1, 6): (()(()))• Good
+                          ^
+      >matching> (1, 6): (()(()))•
+                              ^
+        >left> (1, 6): (()(()))•
+                            ^
+        <left< (1, 6): (()(()))• Fail
+                            ^
+      <matching< (1, 6): (()(()))• Good
+                              ^
+      >right> (1, 6): (()(()))•
+                           ^
+      <right< (1, 7): ()(()))• Good
+                           ^
+      >left> (1, 7): ()(()))•
+                          ^
+      <left< (1, 7): ()(()))• Fail
+                          ^
+    <matching< (1, 7): ()(()))• Good
+                            ^
+    >right> (1, 7): ()(()))•
+                         ^
+    <right< (1, 8): )(()))• Good
+                         ^
+    >left> (1, 8): )(()))•
+                        ^
+    <left< (1, 8): )(()))• Fail
+                        ^
+  <matching< (1, 8): )(()))• Good
+                          ^
+  >right> (1, 8): )(()))•
+                       ^
+  <right< (1, 9): (()))• Good
+                       ^
+  >left> (1, 9): (()))•
+                      ^
+  <left< (1, 9): (()))• Fail
+                      ^
+<matching< (1, 9): (()))• Good
+                        ^
+```
+
+Take a moment to just absorb that and be comfortable with now recursive parsing works out.
 
 ### Example: Parsing Boolean Expressions
+The matching bracket parser was a simple example of a recursive parser. For our second to last
+example on this page (phew), we are going to parse (and evaluate!) boolean expressions with
+right associative operators.
 
 ### Higher-Order Example: Defining `many`
 
