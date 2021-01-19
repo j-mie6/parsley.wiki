@@ -715,6 +715,10 @@ Before we move on with a more fleshed out example, I want to annotate the `match
 `debug` to give you a sense of how recursive parsing works out (I marked both parentheses and the
 `matching` parser itself):
 
+<details>
+<summary>Trace of `onlyMatchingDebug.runParser("(()(()))")` </summary>
+<p>
+
 ```
 scala> onlyMatchingDebug.runParser("(()(()))")
 >matching> (1, 1): (()(()
@@ -789,14 +793,43 @@ scala> onlyMatchingDebug.runParser("(()(()))")
                       ^
 <matching< (1, 9): (()))• Good
                         ^
-```
+\```
+</p>
+</details>
 
-Take a moment to just absorb that and be comfortable with now recursive parsing works out.
+Take a moment to just absorb that and be comfortable with how recursive parsing works out.
 
 ### Example: Parsing Boolean Expressions
 The matching bracket parser was a simple example of a recursive parser. For our second to last
 example on this page (phew), we are going to parse (and evaluate!) boolean expressions with
-right associative operators.
+right associative operators. I'm going to start by giving the EBNF for this grammar to give a sense
+of what we are working with (and for you to be able to compare the approaches).
+
+```ebnf
+<expr> ::= <term> '||' <expr> | <term>
+<term> ::= <not> '&&' <term> | <not>
+<not> ::= '!' <not> | <atom>
+<atom> ::= 'true' | 'false' | '(' <expr> ')'
+```
+
+We can see from this already it is a very recursive grammar, with almost every rule being
+recursive, as well as a recursive call to `<expr>` in `<atom>`. Now, it's perfectly possible to
+translate this grammar almost directly, but notice in `<expr>` and `<term>` that both alternatives
+in the grammar share a common leading prefix: as we identified earlier, this would require us to
+enable backtracking with `attempt` and will affect the time-complexity of the parse (here it would
+be exponential!). So, as a quick refactor, we will extract the common edge and represent the
+grammar as follows (where square brackets indicate optional component):
+
+```ebnf
+<expr> ::= <term> ['||' <expr>]
+<term> ::= <not> ['&&' <term>]
+<not> ::= '!' <not> | <atom>
+<atom> ::= 'true' | 'false' | '(' <expr> ')'
+```
+
+Now, this grammar can be parsed in linear time, even when translated directly. This is much better!
+However, I'll make the inefficient parser first, as it has the simpler translation (even if it's
+less efficient) and will give a sense of how the solution works out.
 
 ### Higher-Order Example: Defining `many`
 
