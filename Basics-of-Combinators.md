@@ -17,14 +17,13 @@ your own, you can parse straight into the desired type.
   * [Alternatives](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#alternatives)
   * [Backtracking](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#backtracking)
   * [Lookahead](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#lookahead)
-  * [Part II takeaways]()
+  * [Part II takeaways](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#takeaways-1)
 * [Interlude: Regex Parser Examples](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#interlude-regex-parser-examples)
 * [Part III: Recursive Context-Free Parsers](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#part-iii-recursive-context-free-parsers)
   * [Recursion via Laziness](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#recursion-via-laziness)
   * [Example: Parsing Boolean Expressions](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#example-parsing-boolean-expressions)
   * [Higher-Order Example: Defining `many`](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#higher-order-example-defining-many)
-
-<a name="headers"/>
+  * [Part III takeaways](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#takeaways-2)
 
 ## Part I: Basic Combinators and Sequencing
 We'll start really basic: just reading a character or two and seeing how to combine the results
@@ -284,13 +283,281 @@ usually there are choices to be made along the way.
 
 ### Alternatives
 When parsers fail to recognise some input, most of the time, there is an alternative branch that
-could have been taken instead.
+could have been taken instead. Let's take a simple example again, say matching the regex `(a|b)`.
+From now on, I'm going to use some syntactic sugar from `parsley.implicits` so I don't have to
+write `char` or `string`.
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.charLift
+
+val aOrB = 'a' <|> 'b'
+
+aOrB.runParser("a") // returns Success('a')
+aOrB.runParser("b") // returns Success('b')
+aOrB.runParser("c") // returns Failure(..)
+```
+
+Here, the `<|>` combinator (pronounced "alt" or "or") allows the parser to try an alternative
+branch when the first fails (and so on for a longer chain of them). To be well typed, the `<|>`
+combinator requires both branches to return the same type (or at least a super-type of both).
+For this specific usecase, `character.oneOf('a', 'b')` would probably have been more appropriate.
+
+Let's carry on reinforcing the connections with what we've seen so far, and see how sequencing
+and branching interact:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.{charLift, stringLift}
+
+val p = 'a' *> ("a" <|> "bc") <* 'd'
+
+p.runParser("bcd") // fails, there isn't an 'a'
+p.runParser("ad") // fails, why?
+p.runParser("aae") // fails, why?
+p.runParser("abcde") // what happens here, what does it return (and the type)?
+p.runParser("aad") // what happens here, what is the type it returns?
+p.runParser(" aad") // what about this
+```
+
+Think about the what results you expect from each of these, and then try them out in a REPL to
+see if you're right: also check out the error messages from the failing ones! Recall that `string`
+basically reads a bunch of characters in sequence, one after the other. Let's see what happens when
+we put longer strings inside the branches:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.stringLift
+
+val p = "abc" <|> "def" <|> "dead"
+
+p.runParser("abc") // returns Success("abc")
+p.runParser("def") // returns Success("def")
+p.runParser("dead") // returns Failure(..)
+```
+
+Ah, we have a problem! The first two alternatives parse fine, but the last one does not? The answer
+to this is fairly simple, but I want to illustrate how we can make steps towards diagnosing this
+problem ourselves using the combinators found in `parsley.debug`:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.stringLift
+import parsley.debug._
+
+val p = ("abc".debug("reading abc") <|>
+            ("def".debug("reading def") <|> "dead".debug("reading dead")).debug("second branch")
+        ).debug("first branch")
+
+p.runParser("abc") // returns Success("abc")
+p.runParser("def") // returns Success("def")
+p.runParser("dead") // returns Failure(..)
+```
+
+The `debug` combinator can be attached to any operation (by default Parsley associates `<|>` to the
+right, which is why I've bracketed them this way round). It will provide printouts when it enters
+the debug and when it exits, along with information about the state of the parser. Let's see the
+three printouts:
+
+```
+scala> p.runParser("abc")
+>first branch> (1, 1): abc•
+                       ^
+  >reading abc> (1, 1): abc•
+                        ^
+  <reading abc< (1, 4): abc• Good
+                           ^
+<first branch< (1, 4): abc• Good
+                          ^
+
+scala> p.runParser("def")
+>first branch> (1, 1): def•
+                       ^
+  >reading abc> (1, 1): def•
+                        ^
+  <reading abc< (1, 1): def• Fail
+                        ^
+  >second branch> (1, 1): def•
+                          ^
+    >reading def> (1, 1): def•
+                          ^
+    <reading def< (1, 4): def• Good
+                             ^
+  <second branch< (1, 4): def• Good
+                             ^
+<first branch< (1, 4): def• Good
+                          ^
+
+scala> p.runParser("dead")
+>first branch> (1, 1): dead•
+                       ^
+  >reading abc> (1, 1): dead•
+                        ^
+  <reading abc< (1, 1): dead• Fail
+                        ^
+  >second branch> (1, 1): dead•
+                          ^
+    >reading def> (1, 1): dead•
+                          ^
+    <reading def< (1, 3): dead• Fail
+                            ^
+  <second branch< (1, 3): dead• Fail
+                            ^
+<first branch< (1, 3): dead• Fail
+                         ^
+```
+
+Crucially, in the last printout, we can see the trace of the parser as it went wrong. It started
+by executing the outermost branch, and tried to read `"abc"` and failed, but the caret is still
+pointing at the first character. Then the second branch is taken as the alternative to the first:
+this time the parser tries to read `"def"` and gets _two characters_ of the way through it before
+failing at the `'a'`. Notice though, that the second branch immediately exited without attempting
+the third alternative! This is the key: when a parser fails but has _consumed input_, the `<|>`
+combinator will not work. The reason for this is to improve the quality of error messages, as well
+as keeping parsers efficient. The "best" solution to this problem is to change our parser slightly
+to remove the common leading string of the last two alternatives like so:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.{charLift, stringLift}
+
+val p = "abc" <|> ("de" *> ('f' #> "def" <|> "ad" #> "dead"))
+
+p.runParser("abc") // returns Success("abc")
+p.runParser("def") // returns Success("def")
+p.runParser("dead") // returns Success("dead")
+```
+
+In this version of the parser, the leading `"de"` has been factored out, leaving an alternative
+of `"f" <|> "ad"` remaining. But the original parser returned the full string, and this wouldn't:
+it would return "abc", "f", or "ad". The `#>` (pronounced "as") combinator will replace the result
+of parser on the left with the value found on the right (e.g. `"123" #> 123 <|> "456" #> 456` would
+be `Parsley[Int]`). You can think of it as a `map` with the constant function or as `p *> pure(x)`.
+Using `#>` we can replace the results of the last two parsers with the results we expected from
+before. This is the most efficient way of dealing with our problem, because this parser is still
+linear time in the worst case. But sometimes this transformation isn't so straight-forward,
+especially in deeply nested grammars. In this case we can reach for another, easier to read, tool.
 
 ### Backtracking
+In the last section, we saw that the `<|>` doesn't proceed with the second alternative if the
+first consumed input before failing. That is to say it doesn't _backtrack_. There is, however, a
+combinator that permits backtracking to happen, called `attempt`. Let's see it in action:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.stringLift
+import parsley.debug._
+
+val p = "abc" <|> attempt("def") <|> "dead"
+val q = "abc" <|> (attempt("def".debug("reading def")).debug("backtrack!") <|>
+                   "dead".debug("reading dead")).debug("branch")
+
+p.runParser("dead") // returns Success("dead")
+q.runParser("dead")
+/*
+>branch> (1, 1): dead•
+                 ^
+  >backtrack!> (1, 1): dead•
+                       ^
+    >reading def> (1, 1): dead•
+                          ^
+    <reading def< (1, 3): dead• Fail
+                            ^
+  <backtrack!< (1, 1): dead• Fail
+                       ^
+  >reading dead> (1, 1): dead•
+                         ^
+  <reading dead< (1, 5): dead• Good
+                             ^
+<branch< (1, 5): dead• Good
+                     ^
+*/
+```
+
+Here we can see `attempt` in action, as well as a debug trace so you can see what's going on.
+When we wrap the left hand side of a branch with `attempt`, when it fails we will rollback any
+input it consumed, which then allows the branch to accept the alternative. We can see that in the
+debug trace. You only need to use `attempt` where you know that two branches share a common leading
+edge. Knowing when to do this is just based on practice. Adding an `attempt` never makes a parser
+_wrong_, but it can make the error messages worse, and also excessive backtracking can increase
+the time complexity of the parser significantly. If you know that if a branch consumes input and
+fails then its alternatives wouldn't succeed either, then you shouldn't be using `attempt`.
+
+To make it a little nicer, there is the `<\>` combinator such that `p <\> q == attempt(p) <|> q`.
+The way you can remember this is that the input from the left slides down the bar to get to the
+right-hand side.
 
 ### Lookahead
+Usually, a good ordering of your alternatives is most of what you need to write a functioning parser
+for just about anything. However, every now and then it's convenient to look-ahead at what is to
+come (in either a positive or a negative way): for instance checking if there is no remaining input
+with the `eof` combinator is an example of negative look-ahead. There are two combinators for doing
+this, which we'll explore now:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.character.anyChar
+import parsley.implicits.stringLift
+
+// def lookAhead[A](p: Parsley[A]): Parsley[A]
+// def notFollowedBy(p: Parsley[_]): Parsley[Unit]
+
+val eof = notFollowedBy(anyChar)
+val abcOnly = "abc" <* eof
+
+abcOnly.runParser("abc") // returns Success("abc")
+abcOnly.runParser("abcd") // returns Failure(..)
+
+val p = "abc".debug("abc") <* lookAhead("!!".debug("!!")).debug("lookahead")
+
+p.runParser("abc!!")
+/*
+>abc> (1, 1): abc!•
+              ^
+<abc< (1, 4): abc!• Good
+                 ^
+>lookahead> (1, 4): abc!•
+                       ^
+  >!!> (1, 4): abc!!•
+                  ^
+  <!!< (1, 6): abc!!• Good
+                    ^
+<lookahead< (1, 4): abc!!• Good
+                       ^
+*/
+
+p.runParser("abc!")
+/*
+>abc> (1, 1): abc!•
+              ^
+<abc< (1, 4): abc!• Good
+                 ^
+>lookahead> (1, 4): abc!•
+                       ^
+  >!!> (1, 4): abc!•
+                  ^
+  <!!< (1, 5): abc!• Fail
+                   ^
+<lookahead< (1, 5): abc!• Fail
+                        ^
+*/
+```
+
+Some key things to note here: the result of backtracking is always `()`. This is because the parser
+has to fail for `notFollowedBy` to succeed, so it can't return the result of the look-ahead! On the
+other hand, `lookAhead` can return the result of the parser that was ran. You can see from the
+debug traces that when it succeeds, `lookAhead` does _not_ consume input, but if it fails having
+consumed input, that input _remains consumed_. However, `notFollowedBy` never consumes input.
 
 #### Takeaways
+* Alternative branches of a grammar are encoded by `<|>`
+* Within a branch, you are free to do whatever you want, but you must ensure both branches' types
+  match
+* When a branch fails having consumed input it won't take the second branch.
+* The `attempt` combinator can be used to enable backtracking so that consumed input is undone when
+  passing back through (it doesn't affect any `<|>`s that execute inside it, however)
+* When parsers go wrong, `debug` is a fantastic tool to investigate it with: use it early and often!
+* Negative and positive look-ahead can be done with `lookAhead` and `notFollowedBy`
 
 ## Interlude: Regex Parser Examples
 
