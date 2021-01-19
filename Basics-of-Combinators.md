@@ -573,19 +573,23 @@ start there:
 
 ```scala
 // This is the regex *
+// it will perform `p` zero or more times (greedily) and collect all its results into a list
 def many[A](p: Parsley[A]): Parsley[List[A]]
-def skipMany(p: Parsley[_]): Parsley[Unit] = void(many(p)) // in reality, it wouldn't build the list
+def skipMany(p: Parsley[_]): Parsley[Unit] = void(many(p)) // ideally, it wouldn't build the list
 
 // This is the regex +
+// similar to many, except it requires at least 1 `p` to succeed
 def some[A](p: Parsley[A]): Parsley[List[A]] = p <::> many(p)
 def skipSome(p: Parsley[_]): Parsley[Unit] = p *> skipMany(p)
 
 // This is the regex ?
+// it will either parse `p` or will return `x` otherwise
 def optionally[A](p: Parsley[A], x: A): Parsley[A] = p #> x <|> pure(x)
 def optional(p: Parsley[_]): Parsley[Unit] = optionally(p, ())
 def option[A](p: Parsley[A]): Parsley[Option[A]] = p.map(Some(_)) <|> pure(None)
 
 // This is the regex [^ .. ]
+// it will parse any character _not_ passed to it
 def noneOf[A](cs: Char*): Parsley[Char] = satisfy(!cs.contains(_))
 ```
 
