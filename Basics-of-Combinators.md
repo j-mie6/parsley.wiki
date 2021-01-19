@@ -716,7 +716,7 @@ Before we move on with a more fleshed out example, I want to annotate the `match
 `matching` parser itself):
 
 <details>
-<summary>Trace of `onlyMatchingDebug.runParser("(()(()))")` </summary>
+<summary>Trace of <code>onlyMatchingDebug.runParser("(()(()))")</code> </summary>
 <p>
 
 ```
@@ -793,7 +793,8 @@ scala> onlyMatchingDebug.runParser("(()(()))")
                       ^
 <matching< (1, 9): (()))• Good
                         ^
-\```
+```
+
 </p>
 </details>
 
