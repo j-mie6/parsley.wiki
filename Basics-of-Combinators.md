@@ -832,9 +832,141 @@ Now, this grammar can be parsed in linear time, even when translated directly. T
 However, I'll make the inefficient parser first, as it has the simpler translation (even if it's
 less efficient) and will give a sense of how the solution works out.
 
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.{stringLift, Lift2}
+
+val and = (x: Boolean, y: Boolean) => x && y
+val or = (x: Boolean, y: Boolean) => x || y
+
+//      <expr>                ::=        <term>   '||' <expr>  | <term>
+lazy val expr: Parsley[Boolean] = or.lift(term <* "||", expr) <\> term
+//      <term>                ::=         <not>   '&&' <term>  | <not>
+lazy val term: Parsley[Boolean] = and.lift(not <* "&&", term) <\> not
+//      <not>                ::= '!'   <not>         | <atom>
+lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
+// <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
+val atom    = "true" #> true <|> "false" #> false <|> ("(" *> expr <* ")")
+
+expr.runParser("!false") // returns Success(true)
+expr.runParser("true&&!(false||true)") // returns Success(false)
+```
+
+Here I've introduced a tiny bit of sugar: by importing `implicits.Lift2`, I've enabled the `lift`
+method on two argument functions: essentially the same as `lift2` itself:
+`(and.lift _): (Parsley[Boolean], Parsley[Boolean]) => Parsley[Boolean]`. The `lift` is used to
+actually perform our desired actions: when we read ` || ` we want to actually combine the results
+with `||`! The parser itself has a close resemblance to the original grammar just with the extra
+processing of the result. Notice, of course, that because `expr`, `term` and `not` are
+self-recursive, they all need explicit type signatures, and have been marked as `lazy`. This also
+allows me to use `atom` before it's defined in the lazy `not`. However, as I mentioned before, this
+is not ideal because of the heavy backtracking implied by the use of `<\>`. The solution, as I've
+said, is to implement the second grammar. This is, as we'll see, a little tricker:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.implicits.{stringLift, Lift2}
+import parsley.combinator.option
+
+val and = (y: Boolean) => (x: Boolean) => x && y
+// This is possible here, because false is the "zero" of ||, but more generally we'd need the second
+// val or = (x: Boolean, y: Option[Boolean]) => x || y.getOrElse(false)
+val or = (x: Boolean, y: Option[Boolean]) => y.fold(x)(x || _)
+
+// <expr>                     ::=        <term>       ['||'   <expr> ]
+lazy val expr: Parsley[Boolean] = or.lift(term, option("||" *> expr  ))
+// <term>                     ::= <not>     ('&&'   <term>          |      epsilon      )
+lazy val term: Parsley[Boolean] =  not <**> ("&&" *> term.map(and) </> identity[Boolean])
+//      <not>                ::= '!'   <not>         | <atom>
+lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
+// <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
+val atom    = "true" #> true <|> "false" #> false <|> ("(" *> expr <* ")")
+
+expr.runParser("!false") // returns Success(true)
+expr.runParser("true&&!(false||true)") // returns Success(false)
+```
+
+The avoid example is the more efficient form of the parser. Here I've employed two different
+approaches of compiling the first `term`/`not` with the _possible_ result after a _possible_
+operator. In the `expr` case, I've used a form very similar to our original parser, except by using
+the `option` combinator, I can try and parse what's inside and return `None` if it's not there.
+The `or` function will then have to handle both the case where it was only a `term` _and_ the case
+where it was a `term` with another `expr`. Here I've used `Option.fold` to do this, but there are
+many other ways of writing the function.
+
+In the second case, with `term`, I've adopted an approach using the `<**>` combinator, which has
+the following type:
+
+```scala
+(_ <**> _): (Parsley[A], Parsley[A => B]) => Parsley[B]
+```
+
+It is essentially `<*>` but with the function and the argument reversed. So inside the brackets,
+I have to read a `term`, and if I'm successful I can apply the `and` function to it (notice the order
+of the arguments in the `and` function has been deliberately reversed and it has been curried). If
+I'm not successful I should return the identity function on `Boolean`, `identity[Boolean]`. The
+`p </> x` combinator is the same as saying `p <|> pure(x)`. This means our initial `not` result
+will either be applied to the identity function or the partially applied `and` function. The reason
+I've shown both styles is so that you can decide for yourself which you prefer: `Option` or curried.
+This really isn't the best we could have done though! The page on building expression parsers will
+show you how you can write this parser without having to fiddle with the `and` and `or` functions
+at all! (spoiler: it involves a combinator that builds the expression parsers for you).
+
 ### Higher-Order Example: Defining `many`
+As a final exercise, I want to show how we can implement the `many` combinator: recall that it will
+execute its argument zero or more times and collect all the results. It's a nice exercise in how
+the concepts we've already seen apply to an example where the parser we are constructing has a
+parameter of its own: in other words, a higher-order parser. It will also highlight a gotcha when
+writing your own combinators, just in case you become comfortable enough to do so.
+
+The first step will be to think about what `many(p)` should do: if the parser `p` fails _without_
+consuming input, then we shouldn't fail but instead stop and return the results we've collected so
+far. If no `p`s were parsed, then the empty list should be returned. This gives us a hint about a
+use of `</>`, where we want to handle a failure by returning a known value. If a `p` is parsed, we
+need to try reading yet more `p`s, so this is an indication of recursion creeping in. So, with this
+in mind, let's see the definition:
+
+```scala
+import parsley.Parsley, Parsley._
+
+// many p = p <:> many p <|> pure []
+def many[A](p: =>Parsley[A]): Parsley[List[A]] = {
+    lazy val go: Parsley[List[A]] = (p <::> go) </> Nil
+    go
+}
+```
+
+The definition isn't so complex, but comparing it with the Haskell equivalent in the comments does
+shed light on what extra things we need to be careful of here. The first is noticing that the argument
+`p` has been marked as `=>Parsley[A]`. This is because, like all of Parsley's combinators, we ideally
+want the argument to be lazy: this is what `=>A` means (except unlike haskell, the argument isn't
+memoised). Then we can see the familar `lazy val` with explicit type signature that we expect from
+recursive parsers by now. What might seem a bit strange, however, is why I have even created the `go`
+value at all? You might ask "well why not something like this:"
+
+```scala
+import parsley.Parsley, Parsley._
+
+def many[A](p: =>Parsley[A]): Parsley[List[A]] = (p <::> many(p)) </> Nil
+```
+
+And the answer ties back to what I mentioned earlier: there is a difference in quite how recursive
+each of the two are. In the first example, `go` physically refers back to itself, and so that is a
+morally _finite_ parser. The second example creates a new parser at each recursive step, so it is
+morally _infinite_. In Parsley, we must be careful to only work with _finite_ parsers, as they are
+actually represented by Abstract Syntax Trees. So the solution here is to create a value that can
+reference the parameter `p`, without needing to pass it around itself. You might wonder if it's
+possible to make parsers that, say, have a value they pass around. The answer is yes, but it's quite
+uncommon to _need_ to do that. For these circumstances, the functionality in `parsley.registers` is
+useful, but this is certainly out of scope for this page!
 
 #### Takeaways
+* Recursive parsers are where the real work happens
+* Using `lazy val` with any parser that is recursive is the safest way of writing them
+* Recursive parsers needs explicit types, as Scala can't infer them
+* Parameterised recursion must be avoided: if the argument doesn't change then hoist it out!
+* With expression grammars in particular, we should be mindful about the adverse effects of
+  backtracking
 
 ## What Next?
 The next logical step once you've digested this page, is to go and have a play around yourself! When
