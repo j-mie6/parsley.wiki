@@ -886,8 +886,8 @@ expr.runParser("!false") // returns Success(true)
 expr.runParser("true&&!(false||true)") // returns Success(false)
 ```
 
-The avoid example is the more efficient form of the parser. Here I've employed two different
-approaches of compiling the first `term`/`not` with the _possible_ result after a _possible_
+The new example is the more efficient, linear time, form of the parser. Here I've employed two
+different approaches of compiling the first `term`/`not` with the _possible_ result after a _possible_
 operator. In the `expr` case, I've used a form very similar to our original parser, except by using
 the `option` combinator, I can try and parse what's inside and return `None` if it's not there.
 The `or` function will then have to handle both the case where it was only a `term` _and_ the case
