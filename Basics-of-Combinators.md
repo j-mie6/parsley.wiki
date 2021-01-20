@@ -178,7 +178,7 @@ works:
 import parsley.Parsley
 import parsley.character.string
 
-val abc = string "abc"
+val abc = string("abc")
 abc.runParser("abc") // returns Success("abc")
 abc.runParser("abcd") // returns Success("abc")
 abc.runParser("ab") // returns Failure(..)
@@ -194,9 +194,9 @@ far:
 import parsley.Parsley, Parsley._
 import parsley.character.{char, string}
 
-(string "abc" <* char 'd').runParser("abcd") // returns Success("abc")
-(string "abc" ~> char 'd').runParser("abcd") // returns Success('d')
-(string "abc" <~> char 'd').runParser("abcd") // returns Success(("abc", 'd'))
+(string("abc") <* char 'd').runParser("abcd") // returns Success("abc")
+(string("abc") ~> char 'd').runParser("abcd") // returns Success('d')
+(string("abc") <~> char 'd').runParser("abcd") // returns Success(("abc", 'd'))
 ```
 
 Now let's start building the `string` combinator from scratch! Bear in mind, that unlike in Haskell,
@@ -906,11 +906,12 @@ I have to read a `term`, and if I'm successful I can apply the `and` function to
 of the arguments in the `and` function has been deliberately reversed and it has been curried). If
 I'm not successful I should return the identity function on `Boolean`, `identity[Boolean]`. The
 `p </> x` combinator is the same as saying `p <|> pure(x)`. This means our initial `not` result
-will either be applied to the identity function or the partially applied `and` function. The reason
-I've shown both styles is so that you can decide for yourself which you prefer: `Option` or curried.
-This really isn't the best we could have done though! The page on building expression parsers will
-show you how you can write this parser without having to fiddle with the `and` and `or` functions
-at all! (spoiler: it involves a combinator that builds the expression parsers for you).
+will either be applied to the identity function or the partially applied `and` function.
+
+The reason I've shown both styles is so that you can decide for yourself which you prefer: `Option`
+or curried. This really isn't the best we could have done though! The page on building expression
+parsers will show you how you can write this parser without having to fiddle with the `and` and `or`
+functions at all! (spoiler: it involves a combinator that builds the expression parsers for you).
 
 ### Higher-Order Example: Defining `many`
 As a final exercise, I want to show how we can implement the `many` combinator: recall that it will
