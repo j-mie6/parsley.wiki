@@ -20,11 +20,16 @@ val lineComment = token("//") *> manyUntil(anyChar, endOfLine)
 val multiComment = token("/*") *> manyUntil(anyChar, token("*/"))
 val comment = lineComment <|> multiComment
 
-val skipWhitespace = skipMany(whitespace <|> comment)
+val skipWhitespace = skipMany(whitespace <|> comment).hide
 ```
 
-Here, the `manyUntil` combinator is used to read up until the end of the comment. Now that
-we have the `skipWhitespace` parser we can start using it!
+Here, the `manyUntil` combinator is used to read up until the end of the comment. You may
+notice the `hide` method having been called on `skipWhitespace`. This handy operation
+hides the "expected" error message from a given parser. In other words, when we have a
+parse error, it isn't particularly useful to see in the suggestions of what would have
+worked that we could type some whitespace! Producing informative and tidy error messages,
+however, is a more general topic for another post. Now that we have the `skipWhitespace`
+parser we can start using it!
 
 ## Lexemes
 Lexemes are indivisible chunks of the input, the sort usually produced by a lexer in a
@@ -67,7 +72,7 @@ def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
 
 implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
-val skipWhitespace = skipMany(whitespace <|> comment)
+val skipWhitespace = skipMany(whitespace <|> comment).hide
 
 val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
