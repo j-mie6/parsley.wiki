@@ -40,10 +40,10 @@ import parsley.Parsley, Parsley._
 
 def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
 
-implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+implicit def implicitSymbol(s: String): Parsley[String] = lexeme(token(s))
 ```
 
-With the `implicitLexeme` combinator, we can now treat all string literals as lexemes. This
+With the `implicitSymbol` combinator, we can now treat all string literals as lexemes. This
 can be very useful, but ideally this could be improved by also recognising whether or not the
 provided string is a keyword, and if so, ensuring that it is not followed by another
 alphabetical character. This is out of scope for this post, however, because as we'll see,
@@ -124,7 +124,7 @@ val lexer = new Lexer(LanguageDef.plain.copy(
     space = Parser(whitespace)
   ))
 
-implicit def implicitLexeme(s: String): Parsley[String] = lexer.symbol_(s)
+implicit def implicitSymbol(s: String): Parsley[String] = lexer.symbol_(s)
 
 val number = lexer.decimal
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
