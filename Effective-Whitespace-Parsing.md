@@ -17,7 +17,7 @@ import parsley.combinator.{manyUntil, skipMany}
 def token(str: String): Parsley[String] = attempt(string(str))
 
 val lineComment = token("//") *> manyUntil(anyChar, endOfLine)
-val multiComment = token("/*") *> manyUntil(anyChar, attempt(token("*/")))
+val multiComment = token("/*") *> manyUntil(anyChar, token("*/"))
 val comment = lineComment <|> multiComment
 
 val skipWhitespace = skipMany(whitespace <|> comment)
@@ -31,7 +31,7 @@ Lexemes are indivisible chunks of the input, the sort usually produced by a lexe
 classical setup. The `token` combinator I defined above forms part of this: it uses `attempt`
 to make an indivisible string, either you read the entire thing or none of it. The next piece
 of the puzzle is a combinator called `lexeme`, which should perform a parser and then always
-read spaces after it also ensuring that the parser is indivisible:
+read spaces after it:
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -60,16 +60,16 @@ import parsley.expr.{precedence, Ops, InfixL}
 def token(str: String): Parsley[String] = attempt(string(str))
 
 val lineComment = token("//") *> manyUntil(anyChar, endOfLine)
-val multiComment = token("/*") *> manyUntil(anyChar, attempt(token("*/")))
+val multiComment = token("/*") *> manyUntil(anyChar, token("*/"))
 val comment = lineComment <|> multiComment
 
-def lexeme[A](p: =>Parsley[A]): Parsley[A] = attempt(p) <* skipWhitespace
+def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
 
-implicit def implicitLexeme(s: String): Parsley[String] = lexeme(string(s))
+implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
 val skipWhitespace = skipMany(whitespace <|> comment)
 
-val number = lexeme(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
 val expr = precedence[Int](
@@ -103,13 +103,12 @@ parser, however, we don't want to read the whitespace at the beginning in that c
 
 ## Using `token.LanguageDef` and `token.Lexer`
 Whilst everything we have done above is nice and instructive, in practice all this work is
-already done for us with `token.Lexer`. The only difference is that, with `Lexer`, the `lexeme`
-combinator does not use `attempt`. But even still, but providing a suitable
-`token.LanguageDef`, we can get a whole bunch of combinators for dealing with tokens for free.
-Some of these are very powerful but they tend to follow the rules for literals like ints,
-floats and strings from Haskell so they may not be well-suited to your needs. However, there
-is still plenty of helpful (and optimised) functionality to be found inside. Let's see how
-our original parser would compare:
+already done for us with `token.Lexer`. By providing a suitable `token.LanguageDef`, we can
+get a whole bunch of combinators for dealing with tokens for free. Some of these are very
+powerful but they tend to follow the rules for literals like ints, floats and strings from
+Haskell so they may not be well-suited to your needs. However, there is still plenty of
+helpful (and optimised) functionality to be found inside. Let's see how our original parser
+would compare:
 
 ```scala
 import parsley.Parsley, Parsley._
