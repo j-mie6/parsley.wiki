@@ -23,21 +23,17 @@ parse into an `Int`: behold, the magic of combinators!):
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.digit
-import parsley.implicits.{charLift, Lift2}
+import parsley.implicits.{charLift, Map2}
 
 // Standard number parser
 val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 
-val add = (x: Int, y: Int) => x + y
-val mul = (x: Int, y: Int) => x * y
-val sub = (x: Int, y: Int) => x - y
-
 lazy val expr: Parsley[Int] =
-  add.lift(expr <* '+', term) <\>
-  sub.lift(expr <* '-', term) <\>
+  (expr <* '+', term).map(_ + _) <\>
+  (expr <* '-', term).map(_ - _) <\>
   term
 lazy val term: Parsley[Int] =
-  mul.lift(term <* '*', atom) <|> atom
+  (term <* '*', atom).map(_ * _) <|> atom
 lazy val atom = '(' *> expr <* ')' <|> number
 ```
 
@@ -78,11 +74,11 @@ val atom                    = '(' *> expr <* ')' <|> number
 
 The structure of the parser is roughly the same, however now you'll notice that `expr` and `term`
 are no longer self-recursive, and neither `term` nor `atom` need to be lazy (or have explicit types).
-For illustration, the `mul` function from before has been replaced by the `_ * _` function, and this
-is to show that to resolve the type, the explicit _two_ type arguments need to be given to `chain.left1`.
-The first represents the type of the `atom`s, and the second is the type of the `term` itself: unlike
-mainstream parser combinator libraries in Haskell, Parsley allows these types to vary (see the very
-end of this page).
+Just to illustrate, if we provide the _two_ type arguments to `chain.left1` we can continue to use
+`_ * _`, but without them, we need explicit type signatures: see `add` and `sub`.
+The first type parameter represents the type of the `atom`s, and the second is the type of the `term`
+itself: unlike mainstream parser combinator libraries in Haskell, Parsley allows these types to vary (see
+the very end of this page).
 
 In this parser, the nesting of the chains dictates the precedence order (again, terms are found _inside_
 expressions and atoms _inside_ terms). Since the addition and subtraction are on the same level, they

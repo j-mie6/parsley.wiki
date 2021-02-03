@@ -834,15 +834,14 @@ less efficient) and will give a sense of how the solution works out.
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.{stringLift, Lift2}
+import parsley.implicits.{stringLift, Lift2, Map2}
 
-val and = (x: Boolean, y: Boolean) => x && y
 val or = (x: Boolean, y: Boolean) => x || y
 
 //      <expr>                ::=        <term>   '||' <expr>  | <term>
 lazy val expr: Parsley[Boolean] = or.lift(term <* "||", expr) <\> term
-//      <term>                ::=         <not>   '&&' <term>  | <not>
-lazy val term: Parsley[Boolean] = and.lift(not <* "&&", term) <\> not
+//      <term>                ::= <not>   '&&' <term>              | <not>
+lazy val term: Parsley[Boolean] = (not <* "&&", term).map(_ && _) <\> not
 //      <not>                ::= '!'   <not>         | <atom>
 lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
 // <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
@@ -854,9 +853,15 @@ expr.runParser("true&&!(false||true)") // returns Success(false)
 
 Here I've introduced a tiny bit of sugar: by importing `implicits.Lift2`, I've enabled the `lift`
 method on two argument functions: essentially the same as `lift2` itself:
-`(and.lift _): (Parsley[Boolean], Parsley[Boolean]) => Parsley[Boolean]`. The `lift` is used to
+`(or.lift _): (Parsley[Boolean], Parsley[Boolean]) => Parsley[Boolean]`. The `lift` is used to
 actually perform our desired actions: when we read ` || ` we want to actually combine the results
-with `||`! The parser itself has a close resemblance to the original grammar just with the extra
+with `||`! However, you'll notice I had to define it as a function with an explicit type signature:
+this is because Scala is reluctant to perform inference on the lambda when the argument types aren't
+known. To mitigate this, `implicits.Map2` provides the same functionality, but where `.map` is called
+on a tuple, notice how this means that a raw unannotated lambda can be used: this is because Scala
+has already learnt information about what types the arguments should have!
+
+The parser itself has a close resemblance to the original grammar just with the extra
 processing of the result. Notice, of course, that because `expr`, `term` and `not` are
 self-recursive, they all need explicit type signatures, and have been marked as `lazy`. This also
 allows me to use `atom` before it's defined in the lazy `not`. However, as I mentioned before, this
