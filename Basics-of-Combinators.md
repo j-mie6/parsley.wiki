@@ -859,7 +859,10 @@ with `||`! However, you'll notice I had to define it as a function with an expli
 this is because Scala is reluctant to perform inference on the lambda when the argument types aren't
 known. To mitigate this, `implicits.Map2` provides the same functionality, but where `.map` is called
 on a tuple, notice how this means that a raw unannotated lambda can be used: this is because Scala
-has already learnt information about what types the arguments should have!
+has already learnt information about what types the arguments should have! Try to use the tupled `map`
+notation sparingly, however: the backwards application makes it a little trickier to notice the `,`s
+in the brackets. Try to only use it when you only have _small_ parsers as arguments and `lift` when
+it works fine.
 
 The parser itself has a close resemblance to the original grammar just with the extra
 processing of the result. Notice, of course, that because `expr`, `term` and `not` are
