@@ -67,17 +67,16 @@ def token(str: String): Parsley[String] = attempt(string(str))
 val lineComment = token("//") *> manyUntil(anyChar, endOfLine)
 val multiComment = token("/*") *> manyUntil(anyChar, token("*/"))
 val comment = lineComment <|> multiComment
+val skipWhitespace = skipMany(whitespace <|> comment).hide
 
 def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
 
 implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
-val skipWhitespace = skipMany(whitespace <|> comment).hide
-
 val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-val expr = precedence[Int](
+lazy val expr = precedence[Int](
   atom,
   Ops(InfixL)("*" #> (_ * _)),
   Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
@@ -94,7 +93,7 @@ expr.runParser("5 + \n6 /*hello!*/ * 7")
 // returns Success(47)
 
 expr.runParser(" 5 * (\n2 + 3)")
-// returns Failure(..), talking about unexpected ' ' at line 1 column 1
+// returns Failure(..), talking about unexpected space at line 1 column 1
 ```
 
 Ah, we've forgotten one last bit! The way we've set it up so far is that every lexeme reads
@@ -133,7 +132,7 @@ implicit def implicitSymbol(s: String): Parsley[String] = lexer.symbol_(s)
 
 val number = lexer.decimal
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-val expr = precedence[Int](
+lazy val expr = precedence[Int](
   atom,
   Ops(InfixL)("*" #> (_ * _)),
   Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
