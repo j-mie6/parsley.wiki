@@ -61,12 +61,12 @@ location at which the error occured. This is going to be _the point_ at which th
 eventually ended up being reported occured, _not_ necessarily where the parser ended up. This can
 be improved in the future. Next you can see the _unexpected_ and _expected_ clauses. The unexpected
 "d" here is telling us roughly what we already knew. The expected clause on the other hand tells us
-all the things we could have used to fix our problem. This is definitely a lot of noise here though.
+all the things we could have used to fix our problem. There is definitely a lot of noise here though.
 
 First let's just make sure we understand where each of these alternatives came from. Firstly, it's
 clear that since the last thing we read was a 5, a good way of carrying on would be reading another
 digit to make the number bigger. We could also read a space or start a comment as a way of making
-more process too. Of course, another we could make progress would have been using one of the
+more progress too. Of course, another way we could make progress would have been using one of the
 operators and in the process continued our expression. Finally we could simply remove the d and it
 would run perfectly fine. Notice how `(` and `)` are not suggested as alternatives despite appearing
 in the parser: `5(` or `5)` makes no sense either. As another small example, let's see what happens
@@ -93,14 +93,14 @@ can we start making improvements? There are four combinators available to us for
   like `guard`) is used, it removes the unexpected and expected information and just replaces it
   with a given message. If there are multiple `fail`s that appear in the same message, they are
   each written on a newline.
-* `unexpected` is the least commonly used combinator in practice. When it is used it is used, it,
-  like `fail`, immediately fails except it reports a custom unexpected message. Currently, only
-  only unexpected message can be present in the error at once, so this is not very useful unless you
+* `unexpected` is the least commonly used combinator in practice. When it is used, it will,
+  like `fail`, immediatel fails except it reports a custom unexpected message. Currently, only
+  one unexpected message can be present in the error at once, so this is not very useful unless you
   really know what you are doing.
 * `.hide` is a method that removes the output of a parser from the error, it is essentially a nice
   name for `.label("")`
 
-For this point, we are only going to be using `label` and `hide`, as they are by far the most useful
+From this point, we are only going to be using `label` and `hide`, as they are by far the most useful
 and effective of the four methods. Let's start off by giving a label to `comment` and see what
 happens:
 
@@ -126,7 +126,7 @@ message, but `comment` was added. You can tell when `label` is being used becaus
 quotes surrounding the items. Knowing this, you can probably guess that `digit`, `eof`, and
 `whitespace` all have error labels of their own. This is a good start, but normally we might say
 that whitespace suggestions in an error message are normally just noise: of course we expect to be
-able to write whitespace in places, it's not usually the solution to someones problem. This makes
+able to write whitespace in places, it's not _usually_ the solution to someone's problem. This makes
 it a good candidate for the `hide` combinator:
 
 ```scala
@@ -218,7 +218,7 @@ p.runParser("5x")
   unexpected "x"
   expected "*", "+", "-", digit, or end of input
   >5x
-  >
+  > ^
 ```
 
 But notice in the second error message, again we have been given `digit` and not `number` as our
@@ -246,9 +246,9 @@ p.runParser("5x")
   > ^
 ```
 
-With an example as small as this, I think we are almost done here! The last thing we could improve
-is the repetition of `"*"`, `"+"`, and `"-"`. Really, we know that there is nothing special about
-any of them individually, so we could more concisely replace this them with `arithmetic operator`,
+With an example grammar as small as this, I think we are almost done here! The last thing we could
+improve is the repetition of `"*"`, `"+"`, and `"-"`. Really, we know that there is nothing special
+about any of them individually, so we could more concisely replace this them with `arithmetic operator`,
 or since we only have arithmetic operators here `operator` will do. we don't need to do anything
 special here, when multiple labels are encountered with the same name, they will only appear once!
 
@@ -306,7 +306,7 @@ p.runParser("")
 What use is that to anybody? The same idea applies to statements, and various other abstract
 grammatical notions. Something like
 `"expected if statement, while loop, for loop, variable declaration, or assignment"` is so much more
-meaningful than `"expected statement"`. I would ask that you keep that in mind :) As a final
+meaningful than `"expected statement"`. I would ask that you keep that in mind 🙂. As a final
 sign-off for this post, here is the full code of our now finished parser. Obviously, with the
 `Lexer`, some of this work is already done, but you can still apply the lessons learnt here to the
 wider parser!
