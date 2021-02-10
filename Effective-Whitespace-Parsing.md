@@ -116,7 +116,7 @@ would compare:
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace}
+import parsley.character.{digit, isWhitespace}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
 import parsley.token.{LanguageDef, Lexer, Parser}
@@ -125,7 +125,7 @@ val lexer = new Lexer(LanguageDef.plain.copy(
     commentLine = "//",
     commentStart = "/*",
     commentEnd = "*/",
-    space = Parser(whitespace)
+    space = Predicate(isWhitespace)
   ))
 
 implicit def implicitSymbol(s: String): Parsley[String] = lexer.symbol_(s)
