@@ -357,4 +357,10 @@ val p = skipWhitespace *> expr <* eof
 ```
 
 ## Using `explain`
-TODO
+So far, we've seen how `label` can be used to clean up error messages and make them much more
+presentable and informative. Another way of achieving this is by using the `explain` combinator.
+Unlike `label` this is much more freeform and when used properly can be _incredibly_ effective.
+Essentially, with `explain` you are leveraging your own knowledge about the context you are in
+to provide a much more tailored and hand-crafted message to the user. It can be used to both provide
+an additional hint in an otherwise poor message or to enrich the error with suggestions for how the
+error might be fixed.
