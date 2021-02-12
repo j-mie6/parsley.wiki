@@ -480,7 +480,7 @@ is great!
 There isn't much more to say about the `explain` combinator than that really. Hopefully this already
 gives you a sense of how useful it can be. Like I mentioned before, the poor error problem that
 compiler writers often suffer from can be nicely solved using `explain`. For instance, a message like
-"... expected statement ... valid statements include 'if statements', 'loops' or 'assignments'" is
+"... expected statement ... valid statements include 'if statements', 'loops', or 'assignments'" is
 subjectively better than both of the alternatives (namely "expected statement" or the one that lists
 out every single alternative). This has the benefits of both worlds: for an experienced user, the error
 message gets straight to the point, and for the newcomer, the error message provides a bit more
