@@ -364,3 +364,124 @@ Essentially, with `explain` you are leveraging your own knowledge about the cont
 to provide a much more tailored and hand-crafted message to the user. It can be used to both provide
 an additional hint in an otherwise poor message or to enrich the error with suggestions for how the
 error might be fixed.
+
+Using it is just as easy as using `label` and you can't really go wrong with it: other than being a
+bit... too descriptive. Again, the `Lexer` class already makes use of this technique to improve its
+own error messages, but let's suppose we wanted to write some of its functionality ourselves. Let's
+cook up a string literal parser, supporting some (limited) escape sequences.
+
+```scala
+import parsley.Parsley, Parsley.LazyParsley
+import parsley.implicits.charLift
+import parsley.combinator.{many, between}
+import parsley.character._
+
+val escapeChar =
+    choice('n' #> '\n', 't' #> '\t', '\"' #> '\"', '\\' #> '\\')
+val stringLetter = noneOf('\"', '\\').label("string character") <|> ('\\' ~> escapeChar).label("escape character")
+
+val stringLiteral =
+    between('\"',
+            '\"'.label("end of string"),
+            many(stringLetter))
+        .map(_.mkString)
+        .label("string")
+```
+
+Let's start with something like this. If we run a couple of examples, we can see where it performs
+well and where it performs less well:
+
+```
+stringLiteral.runParser("")
+(line 1, column 1):
+  unexpected end of input
+  expected string
+  >
+  >^
+
+stringLiteral.runParser("\"")
+(line 1, column 2):
+  unexpected end of input
+  expected end of string, escape character, or string character
+  >"
+  > ^
+
+stringLiteral.runParser("\"\\a")
+(line 1, column 3):
+  unexpected "a"
+  expected """, "\", "n", or "t"
+  >"\a
+  >  ^
+```
+
+So, for the first two cases, the error message performs quite well. But the last message is a bit
+noisy. One possible approach to improve this could be to label each alternative to give them a
+slightly clearer name, which would result in something like:
+
+```
+(line 1, column 3):
+  unexpected "a"
+  expected \", \\, \n, or \t
+  >"\a
+  >  ^
+```
+
+This is _better_, but a bit misleading, we don't expect a `\`! Now, you could instead opt to remove
+the backslashes, but then that doesn't give much information about why these things are expected.
+Another option would be to label all alternatives with some common name:
+
+```scala
+val escapeChar =
+    choice('n' #> '\n', 't' #> '\t', '\"' #> '\"', '\\' #> '\\')
+        .label("end of escape sequence")
+```
+
+Which would yield
+
+```
+(line 1, column 3):
+  unexpected "a"
+  expected end of escape sequence
+  >"\a
+  >  ^
+```
+
+This is a bit more helpful, in that it does provide a good name to what we expected. But at the same
+time it doesn't help the user to understand how to fix their problem: "what is an escape sequence".
+This is similar to the "statement" problem I described above. In this case, (and indeed in the
+"statement" case, we can add an `explain` to help the user understand what we mean):
+
+```scala
+val escapeChar =
+    choice('n' #> '\n', 't' #> '\t', '\"' #> '\"', '\\' #> '\\')
+        .label("end of escape sequence")
+        .explain("valid escape sequences include \\n, \\t, \\\", or \\\\")
+```
+
+The `explain` combinator annotates failure messages with an additional reason. These can stack, and
+are displayed each on their own line in the error message. With this in place, let's see what the
+new error message is:
+
+```
+(line 1, column 3):
+  unexpected "a"
+  expected end of escape sequence
+  valid escape sequences include \n, \t, \", or \\
+  >"\a
+  >  ^
+```
+
+This time, we keep the name of the expected token clear and concise, but we _also_ help the user to
+understand what this actually means. The error isn't misleading in the sense that we aren't
+suggesting that a `\n` would fix the parse error _after_ the `\` we already wrote, but have have
+said that we expect the end of the escape as well as demonstrated what that would look like. This
+is great!
+
+There isn't much more to say about the `explain` combinator than that really. Hopefully this already
+gives you a sense of how useful it can be. Like I mentioned before, the poor error problem that
+compiler writers often suffer from can be nicely solved using `explain`. For instance, a message like
+"... expected statement ... valid statements include 'if statements', 'loops' or 'assignments'" is
+subjectively better than both of the alternatives (namely "expected statement" or the one that lists
+out every single alternative). This has the benefits of both worlds: for an experienced user, the error
+message gets straight to the point, and for the newcomer, the error message provides a bit more
+information that can help them learn the terminology.
