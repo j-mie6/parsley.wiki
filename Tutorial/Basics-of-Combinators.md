@@ -71,7 +71,7 @@ this is due to the `<~>` combinator with the following type (in a psuedo-syntax,
 (_ <~> _): (p: Parsley[A], q: Parsley[B]) => Parsley[(A, B)]
 ```
 
-What this combinator does (pronounced "paired") is that it first parses `p`, then `q` afterwards
+What this combinator does (pronounced "zip") is that it first parses `p`, then `q` afterwards
 and then combines their results into a tuple. Suppose we had `char('a') <~> char('b') <~> char('c')`
 then this would have type `Parsley[((Char, Char), Char)]`. This is the first example of a sequencing
 combinator. There are two other combinators that look similar:
@@ -879,7 +879,7 @@ import parsley.combinator.option
 val and = (y: Boolean) => (x: Boolean) => x && y
 // This is possible here, because false is the "zero" of ||, but more generally we'd want the other definition
 // val or = (x: Boolean, y: Option[Boolean]) => x || y.getOrElse(false)
-val or = (x: Boolean, y: Option[Boolean]) => y.fold(x)(x || _)
+val or = (x: Boolean, y: Option[Boolean]) => y.foldLeft(x)(_ || _)
 
 // <expr>                     ::=        <term>       ['||'   <expr> ]
 lazy val expr: Parsley[Boolean] = or.lift(term, option("||" *> expr  ))
@@ -899,7 +899,7 @@ different approaches of compiling the first `term`/`not` with the _possible_ res
 operator. In the `expr` case, I've used a form very similar to our original parser, except by using
 the `option` combinator, I can try and parse what's inside and return `None` if it's not there.
 The `or` function will then have to handle both the case where it was only a `term` _and_ the case
-where it was a `term` with another `expr`. Here I've used `Option.fold` to do this, but there are
+where it was a `term` with another `expr`. Here I've used `Option.foldLeft` to do this, but there are
 many other ways of writing the function.
 
 In the second case, with `term`, I've adopted an approach using the `<**>` combinator, which has
