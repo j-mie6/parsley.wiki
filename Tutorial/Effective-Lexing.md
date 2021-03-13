@@ -96,8 +96,8 @@ again, so take a long hard look at it.
 
 ## Keywords, Identifiers and Operators
 The crux of the problem we unearthed in the last section is that the implicit used to handle
-strings has no awareness of keywords (or indeed operators) and identifiers which work for _any_
-alpha-numeric sequence is an accident waiting to happen. Let's start by creating a couple of
+strings has no awareness of keywords (or indeed operators) and identifiers that work for _any_
+alpha-numeric sequence are an accident waiting to happen. Let's start by creating a couple of
 sets to represent the valid keywords and operators in the language:
 
 ```scala
@@ -123,7 +123,7 @@ val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
 }))
 ```
 
-The `filterOut` combinator takes a `PartialFunction` from the parsers result to `String`. If
+The `filterOut` combinator takes a `PartialFunction` from the parser's result to `String`. If
 the partial function is defined for its input, that produces the error message that the parser
 fails with. Notice that I've been very careful to make sure the filter happens _inside_ the
 scope of the `attempt` combinator. If we do read an identifier and then rule it out because its
@@ -143,7 +143,7 @@ read _before_ we try and check for the `alphaNum`, otherwise `negate x` would _a
 
 Finally, let's look at how operator is dealt with. It's a bit trickier, and in this case is
 meaningless, because all of our operators are single character and don't form valid prefixes of
-eachother. But it will be useful to discuss anyway:
+each other. But it will be useful to discuss anyway:
 
 ```scala
 def strings(strs: String*) = attemptChoice(strs.map(string): _*)
@@ -155,7 +155,7 @@ def operator(op: String): Parsley[Unit] =
     }.toSeq: _*)))
 ```
 
-Let's unpack what's going on here: first we read the op and normal, and then we ensure that it's
+Let's unpack what's going on here: first we read the op as normal, then we ensure that it's
 not followed by the _rest_ of any operators for which it forms a valid prefix. This is using the
 regular `collect` method on Scala `Set`. As an example, if we have the operator set
 `Set("*", "*+", "*-", "++")` and we call `operator("*")`, we would be checking
