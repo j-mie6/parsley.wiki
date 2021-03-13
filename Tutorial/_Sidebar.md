@@ -6,7 +6,7 @@
   1) **[Basics of Combinators](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators)**
   2) **[Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)**
   3) **[Effective Whitespace Parsing](https://github.com/j-mie6/Parsley/wiki/Effective-Whitespace-Parsing)**
-  4) **Effective Lexing**
+  4) **[Effective Lexing](https://github.com/j-mie6/Parsley/wiki/Effective-Lexing)**
   5) **The Builder Pattern**
   * Interlude 1: Building a Parser for Haskell
   6) **[Customising Error Messages](https://github.com/j-mie6/Parsley/wiki/Customising-Error-Messages)**

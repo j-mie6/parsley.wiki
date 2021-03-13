@@ -51,10 +51,8 @@ implicit def implicitSymbol(s: String): Parsley[String] = lexeme(token(s))
 With the `implicitSymbol` combinator, we can now treat all string literals as lexemes. This
 can be very useful, but ideally this could be improved by also recognising whether or not the
 provided string is a keyword, and if so, ensuring that it is not followed by another
-alphabetical character. This is out of scope for this post, however, because as we'll see,
-there is a better way of doing all of this. Now let's take the example from
-[Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)
-and see what needs to change to finish up recognising whitespace.
+alphabetical character. This is out of scope for this post, however. Now let's take the example
+from [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers) and see what needs to change to finish up recognising whitespace.
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -105,48 +103,46 @@ our parser we run is the final step we need to make it all work. If we use `expr
 parser, however, we don't want to read the whitespace at the beginning in that case. It should
 **only** be at the very start of the parser (so when `runParser` is called).
 
-## Using `token.LanguageDef` and `token.Lexer`
-Whilst everything we have done above is nice and instructive, in practice all this work is
-already done for us with `token.Lexer`. By providing a suitable `token.LanguageDef`, we can
-get a whole bunch of combinators for dealing with tokens for free. Some of these are very
-powerful but they tend to follow the rules for literals like ints, floats and strings from
-Haskell so they may not be well-suited to your needs. However, there is still plenty of
-helpful (and optimised) functionality to be found inside. Let's see how our original parser
-would compare:
+## A Problem with Scope
+The eagle-eyed reader might have spotted that there is a distinction between the string literals we are using in the main parser and the `token`s we are using in the definitions of whitespace. Indeed, because we are using an implicit that consumes whitespace, it would be inappropriate to use it in the _definition_ of whitespace! If we were to pull in the `stringLift` implicit as we're used to, then Scala will report and ambiguous implicit and we'll be stuck. It's a _much_ better idea to limit the scope of these implicits, so we can be clear about which we mean where. To illustrate what I mean, let's restructure the code a little for the parser and ensure we don't run into any issues.
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.character.{digit, isWhitespace}
+import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
-import parsley.token.{LanguageDef, Lexer, Parser}
 
-val lexer = new Lexer(LanguageDef.plain.copy(
-    commentLine = "//",
-    commentStart = "/*",
-    commentEnd = "*/",
-    space = Predicate(isWhitespace)
-  ))
+object lexer {
+    private def token(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitToken(tok: String): Parsley[String] = token(tok)
 
-implicit def implicitSymbol(s: String): Parsley[String] = lexer.symbol_(s)
+    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
+    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val comment = lineComment <|> multiComment
+    private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
-val number = lexer.decimal
-lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](
-  atom,
-  Ops(InfixL)("*" #> (_ * _)),
-  Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-val p = lexer.whiteSpace *> expr <* eof
-p.runParser("5 + \n6 /*hello!*/ * 7") // Success(47)
-p.runParser(" 5 * (\n2 + 3)")         // Success(25)
+    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    }
+}
+
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel}
+
+    private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
+    private lazy val expr = precedence[Int](
+        atom,
+        Ops(InfixL)("*" #> (_ * _)),
+        Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+
+    val parser = topLevel(expr)
+}
 ```
 
-This is not only more efficient, but takes a lot of the work away from us, notice that,
-in particular, the `number` parser from before is just the same as `lexer.decimal`. This
-will already handle the whitespace and atomicity of the token for us. It is well worth
-having a play around with this functionality and getting used to it!
-
-
-## Indentation-sensitive Grammars
-TODO
+In the above refactoring, I've introduced three distinct scopes: the `lexer`, the `lexer.implicits` and the `expressions`. Within `lexer`, I've marked the internal parts as `private`, in particular the `implicitToken` function that I've introduced to allow the lexer to use string literals in the parser description. By marking `implicitToken` as `private`, we ensure that it cannot be accidentally used within `expressions`, where the main part of the parser is defined. In contrast, the `implicits` object nested within `lexer` provides the ability for the `expressions` object to hook into our whitespace sensitive string literal parsing, and, but enclosing it within the object, we prevent it being accidentally used inside the rest of the lexer (without an explicit import, which we know would be bad!). This is a good general structure to adopt, as it keeps the lexing code cleanly separated from the parser. If, for instance, you wanted to test these internals, then you could leave them public, but I would advise adding a private to its internal implicits at _all_ times.

@@ -1,0 +1,278 @@
+In the previous post, we saw the basic principles behind handling whitespace in a transparent manner. To remind ourselves of what we ended up lets pick up where we left off:
+
+```scala
+import parsley.Parsley, Parsley._
+import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+import parsley.combinator.{manyUntil, skipMany, eof}
+import parsley.expr.{precedence, Ops, InfixL}
+
+object lexer {
+    private def token(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitToken(tok: String): Parsley[String] = token(tok)
+
+    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
+    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val comment = lineComment <|> multiComment
+    private val skipWhitespace = skipMany(whitespace <|> comment).hide
+
+    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+
+    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    }
+}
+
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel}
+
+    private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
+    private lazy val expr = precedence[Int](
+        atom,
+        Ops(InfixL)("*" #> (_ * _)),
+        Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+
+    val parser = topLevel(expr)
+}
+```
+
+So far, we've broken the parser into two distinct chunks: the lexer and the main parser. Within
+the lexer we need to be careful and _explicit_ about where we handle whitespace and where we
+don't; within the parser we can assume that all the whitespace has been correctly dealt with and can focus on the main content. To help motivate the changes we are going to make to the lexer object later on in the post, I want to first extend our "language" to add in variables into the language and a `negate` operator. In the process I'm going to swap the integer result
+for an abstract syntax tree.
+
+```scala
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel, identifier}
+    // for now, assume that `identifier` is just 1 or more alpha-numeric characters
+
+    sealed trait Expr
+    case class Add(x: Expr, y: Expr) extends Expr
+    case class Mul(x: Expr, y: Expr) extends Expr
+    case class Sub(x: Expr, y: Expr) extends Expr
+    case class Neg(x: Expr) extends Expr
+    case class Num(x: Int) extends Expr
+    case class Var(x: String) extends Expr
+
+    private lazy val atom: Parsley[Expr] =
+        "(" *> expr <* ")" <|> number.map(Num) <|> identifier.map(Var)
+    private lazy val expr = precedence[Expr](
+        atom,
+        Ops(Prefix)("negate" #> Neg),
+        Ops(InfixL)("*" #> Mul),
+        Ops(InfixL)("+" #> Add, "-" #> Sub))
+
+    val parser = topLevel(expr)
+}
+```
+
+Now, we can assume that, since `identifier` comes from the lexer, this parser handles all the whitespace correctly. The question is, does it work?
+
+```
+expressions.parser.runParser("x + y")
+=> Success(Add(Var(x),Var(y)))
+
+expressions.parser.runParser("negate + z")
+=> Failure(..)
+
+expressions.parser.runParser("negate x + z")
+=> Success(Add(Neg(Var(x)),Var(z)))
+
+expressions.parser.runParser("negatex + z")
+=> Success(Add(Neg(Var(x)),Var(z)))
+```
+
+So, looking at these examples, the first one seems to work fine. The second one also works
+fine, but given that we've said that identifiers are just alpha-numeric characters, you might
+assume it was legal (indeed, it really _shouldn't_ be legal in most languages that don't have
+"soft" keywords). The third example again works as intended, but the fourth is suspicious:
+`negatex` is clearly an identifier but was parsed as `negate x`! This now gives us a set up for
+refining our lexer for the rest of the page. We won't be touching the `expressions` object
+again, so take a long hard look at it.
+
+## Keywords, Identifiers and Operators
+The crux of the problem we unearthed in the last section is that the implicit used to handle
+strings has no awareness of keywords (or indeed operators) and identifiers which work for _any_
+alpha-numeric sequence is an accident waiting to happen. Let's start by creating a couple of
+sets to represent the valid keywords and operators in the language:
+
+```scala
+val keywords = Set("negate")
+val operators = Set("*", "+", "-")
+```
+
+Now we can use these to define some more specialist combinators for dealing with these lexemes:
+
+* We want to ensure that identifiers are not valid keywords.
+* We want to ensure reading a keyword does not have a valid identifier "letter" after it.
+* We want to ensure that a specific operator does not end up being the prefix of another,
+  parsable, operator. This satisfies the "maximal-munch" style of parsing.
+
+We'll start with `identifier`: to check that an identifier we've just read is not itself a
+valid keyword we can use the `filter` family of combinators. In particular, `filterOut`
+provides an error message that explains why the parser has failed. Here is our new and improved
+identifier:
+
+```scala
+val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
+    case v if keywords(v) => s"keyword $v may not be used as an identifier"
+}))
+```
+
+The `filterOut` combinator takes a `PartialFunction` from the parsers result to `String`. If
+the partial function is defined for its input, that produces the error message that the parser
+fails with. Notice that I've been very careful to make sure the filter happens _inside_ the
+scope of the `attempt` combinator. If we do read an identifier and then rule it out because its
+a keyword, we want the ability to backtrack. Filtering after the input has been irrevocably consumed will mean this parser fails more strongly than it should.
+
+Next we'll tackle the keywords, using the handy `notFollowedBy` combinator that was briefly
+referenced in the very first post:
+
+```scala
+def keyword(k: String): Parsley[Unit] = lexeme(attempt(k *> notFollowedBy(alphaNum)))
+```
+
+Again, notice that I've been very careful to perform the negative-lookahead within the scope of
+the `attempt` so that we can backtrack if necessary (indeed, it's likely that a valid
+alternative was an identifier!). Additionally, we also need to ensure that whitespace isn't
+read _before_ we try and check for the `alphaNum`, otherwise `negate x` would _also_ fail, so we must put it inside the `lexeme` too!
+
+Finally, let's look at how operator is dealt with. It's a bit trickier, and in this case is
+meaningless, because all of our operators are single character and don't form valid prefixes of
+eachother. But it will be useful to discuss anyway:
+
+```scala
+def strings(strs: String*) = attemptChoice(strs.map(string): _*)
+
+def operator(op: String): Parsley[Unit] =
+    lexeme(op *> notFollowedBy(strings(operators.collect {
+        case biggerOp if biggerOp.startsWith(op)
+                      && biggerOp > op => biggerOp.substring(op.length)
+    }.toSeq: _*)))
+```
+
+Let's unpack what's going on here: first we read the op and normal, and then we ensure that it's
+not followed by the _rest_ of any operators for which it forms a valid prefix. This is using the
+regular `collect` method on Scala `Set`. As an example, if we have the operator set
+`Set("*", "*+", "*-", "++")` and we call `operator("*")`, we would be checking
+`notFollowedBy(strings("+", "-"))`, since `*+` and `*-` are both prefixed by `*`. This is,
+again, a great example of how powerful access to regular Scala code in our parsers is! This
+would be quite tricky to define in a parser generator!
+
+So, the question is, what do we do with our new found combinators? We could just expose them to
+the rest of the parser as they are, but that leaves room for error if we forget, or miss out,
+any of the replacements. And, in addition, we lose the nice string literal syntax we've made
+good use of until this point. So, a better solution would be to change our definition of
+`implicitLexeme`:
+
+```scala
+object implicits {
+    implicit def implicitLexeme(s: String): Parsley[Unit] = {
+        if (keywords(s))       keyword(s)
+        else if (operators(s)) operator(s)
+        else                   void(lexeme(token(s)))
+    }
+}
+```
+
+Now, when we use a string literal in our original parser, it will first check to see if that is
+a valid keyword or an operator and, if so, it can use our specialised combinators: neat! With this done, the output of our dodgy case from before is:
+
+```
+expressions.parser.runParser("negatex + z")
+=> Success(Add(Var(negatex),Var(z)))
+```
+
+Exactly as desired! Here is our new `lexeme` object with all the changes incorporated:
+
+```scala
+object lexer {
+    private def token(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitToken(tok: String): Parsley[String] = token(tok)
+
+    private def strings(strs: String*) = attemptChoice(strs.map(string): _*)
+
+    private val keywords = Set("negate")
+    private val operators = Set("*", "+", "-")
+
+    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
+    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val comment = lineComment <|> multiComment
+    private val skipWhitespace = skipMany(whitespace <|> comment).hide
+
+    private def keyword(k: String): Parsley[Unit] = lexeme(attempt(k *> notFollowedBy(alphaNum)))
+    private def operator(op: String): Parsley[Unit] =
+        lexeme(attempt(op *> notFollowedBy(strings(operators.collect {
+            case biggerOp if biggerOp.startsWith(op)
+                          && biggerOp > op => biggerOp.substring(op.length)
+            }.toSeq: _*))))
+
+    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+
+    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+    val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
+        case v if keywords(v) => s"keyword $v may not be used as an identifier"
+    }))
+
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+            if (keywords(s))       keyword(s)
+            else if (operators(s)) operator(s)
+            else                   void(lexeme(token(s)))
+        }
+    }
+}
+```
+
+## Using `token.LanguageDef` and `token.Lexer`
+Whilst everything we have done above is nice and instructive, in practice all this work is
+already done for us with `token.Lexer`. By providing a suitable `token.LanguageDef`, we can
+get a whole bunch of combinators for dealing with tokens for free. Some of these are very
+powerful but they tend to follow the rules for literals like ints, floats and strings from
+Haskell so they may not be well-suited to your needs. However, there is still plenty of
+helpful (and optimised) functionality to be found inside. Let's make use of this new found
+power and change up our `lexer` object one last time:
+
+```scala
+...
+import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
+import parsley.character.isWhitespace
+
+object lexer {
+    val lang = LanguageDef.plain.copy(
+        commentLine = "//",
+        commentStart = "/*",
+        commentEnd = "*/",
+        keywords = Set("negate"),
+        operators = Set("*", "+", "-"),
+        identStart = Predicate(_.isLetterOrDigit),
+        // The above is preferred, but just to illustrate Parser works too
+        identLetter = Parser(alphaNum),
+        space = Predicate(isWhitespace)
+    )
+    val lexer = new Lexer(lang)
+
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+
+    val number = lexer.decimal
+    val identifier = lexer.identifier
+
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+            if (lang.keywords(s))       lexer.keyword(s)
+            else if (lang.operators(s)) lexer.maxOp(s)
+            else                        void(lexer.symbol_(s))
+        }
+    }
+}
+```
+
+This is not only more efficient, but takes a lot of the work away from us, notice that,
+in particular, the `number` parser from before is just the same as `lexer.decimal`. This
+will already handle the whitespace and atomicity of the token for us. It is well worth
+having a play around with this functionality and getting used to it!
