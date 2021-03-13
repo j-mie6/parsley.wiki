@@ -7,7 +7,7 @@ it. The most important part is not being afraid to play with things.
 
 This series of wiki posts aims to help guide you on your journey to learning parser
 combinators. Unfortunately, while the fundamentals carry nicely over to other libraries, such
-as `parsec`, `megaparsec` and so on in Haskell (and to a lesser extend the other Scala
+as `parsec`, `megaparsec` and so on in Haskell (and to a lesser extent the other Scala
 libraries, which admittedly have a slightly different feel to them), learning a parser
 combinator library is still a specialism, and many of the helpful abstractions and patterns
 that Parsley provides may not be available or even possible in some other contexts.
@@ -116,7 +116,7 @@ With the mechanics of writing parsers that can _succeed_ out of the way, it's ab
 learn about how to improve error messages that _failing_ parsers produce. By default, the error
 messages, whilst not _bad_, aren't nearly as they could be. The `Lexer` class does help with
 this for lexemes at least, but that doesn't mean all the work is done: especially in the main
-grammar, or for times when `Lexer` was a no-go. Writing good erorr messages is an art-form, and
+grammar, or for times when `Lexer` was a no-go. Writing good error messages is an art-form, and
 so this page takes a more subjective look at the process. For most people, this is just about as
 far as you'd need to go.
 
@@ -134,7 +134,7 @@ particularly obstructive, the error message combinators provide a little extra n
 the core part of the parser a little bit harder to admire, especially for someone who is only
 getting to grips with the concepts for the very first time!
 
-This, for almost all usecases, the end of the story. By this point you'll have all the tools
+This, for almost all use-cases, the end of the story. By this point you'll have all the tools
 you need to parse context-free grammars, which make up the vast majority of practical languages
 and data formats _and_ generate good error messages for them. If however, you are keen to learn
 about context-sensitive grammars, or you are thoroughly engrossed in the story up to this
@@ -159,4 +159,4 @@ demonstrating how to use them to implement combinators for managing indentation-
 workloads in a clean and effective way.
 
 #### _Interlude 3_: Supporting the Haskell Offside Rule
-As the final act of this series, the last "interlude" takes the combinators built up in the previous page to add the off-side rule to the Haskell parser: this is the essence of Haskell's indentation-sensitive syntax.
+As the final act of this series, the last "interlude" (by this point just a finale) takes the combinators built up in the previous page to add the off-side rule to the Haskell parser: this is the essence of Haskell's indentation-sensitive syntax.
