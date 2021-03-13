@@ -6,6 +6,6 @@
 
 #### **[Understanding the API](https://github.com/j-mie6/Parsley/wiki/Understanding-the-API)**
 
-#### **Guide to Parser Combinators**
+#### **[Guide to Parser Combinators](https://github.com/j-mie6/Parsley/wiki/Guide-Home)**
 
 #### **[The Newstyle API vs the Oldstyle API](https://github.com/j-mie6/Parsley/wiki/The-Newstyle-API-vs-the-Oldstyle-API)**
