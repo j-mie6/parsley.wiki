@@ -465,4 +465,12 @@ object expressions {
 </p>
 </details>
 
-As a last thought, it's worth noting that the builder pattern is just a guideline: it's free to take any shape you need it to, so experiment with what works well for your own structures. The value in it really in how easy you can separate the concerns of building a structure from the parser for the grammar. Of course, there is nothing to say you _have_ to use it either. If you are fine with writing the builders inline in the parser, then do it! It might be that you find the extra lines of code in the file that defines your AST to be too grating.
+As a last thought, it's worth noting that the builder pattern is just a guideline: it's free to
+take any shape you need it to, so experiment with what works well for your own structures. The
+value in it really in how easy you can separate the concerns of building a structure from the
+parser for the grammar. Of course, there is nothing to say you _have_ to use it either. If you
+are fine with writing the builders inline in the parser, then do it! It might be that you find
+the extra lines of code in the file that defines your AST to be too grating. Really this is just
+another exercise in how leveraging Scala's functionality when we make our parsers can help us
+abstract and manage our code, once again showcasing the limitless flexibility combinators
+provide.
