@@ -149,10 +149,10 @@ each other. But it will be useful to discuss anyway:
 def strings(strs: String*) = attemptChoice(strs.map(string): _*)
 
 def operator(op: String): Parsley[Unit] =
-    lexeme(op *> notFollowedBy(strings(operators.collect {
+    lexeme(attempt(op *> notFollowedBy(strings(operators.collect {
         case biggerOp if biggerOp.startsWith(op)
                       && biggerOp > op => biggerOp.substring(op.length)
-    }.toSeq: _*)))
+    }.toSeq: _*))))
 ```
 
 Let's unpack what's going on here: first we read the op as normal, then we ensure that it's
