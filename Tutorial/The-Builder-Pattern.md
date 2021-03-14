@@ -298,13 +298,17 @@ Firstly, we can see this is a bit more effort than the previous builders. This i
 ```scala
 trait ParserBuilder[T] {
     val parser: Parsley[T]
-}
-implicit class ToParser[T](builder: ParserBuilder[T]) {
-    def <#(p: Parsley[_]): Parsley[T] = builder.parser <* p
+    final def <#(p: Parsley[_]): Parsley[T] = parser <* p
 }
 ```
 
-What you call these is up to you, as is the operator itself: I've gone for something at mirrors the `#>` operator. I'll note that this functionality is not included in Parsley itself, because I want to give you the opportunity to define this to fit your own style. Essentially, the `ParserBuilder` trait says that whoever implements it can serve as a builder of parsers of a type `T`. The `ToParser` implicit class basically enables the `<#` operator on any object which implements `ParserBuilder`. Let's see some examples of how to define these instances.
+What you call these is up to you, as is the operator itself: I've gone for something at mirrors
+the `#>` operator. I'll note that this functionality is not included in Parsley itself, because
+I want to give you the opportunity to define this to fit your own style. Essentially, the
+`ParserBuilder` trait says that whoever implements it can serve as a builder of parsers of a
+type `T`. It basically enables the `<#` operator, which takes the defined `parser` for the class
+and sequences it with a given parser `p`. Let's see some examples of how to define these
+instances.
 
 ```scala
 object Neg extends ParserBuilder[Expr => Neg] {
@@ -404,10 +408,8 @@ object ast {
 
     // Builders
     trait ParserBuilder[T] {
-      val parser: Parsley[T]
-    }
-    implicit class ToParser[T](builder: ParserBuilder[T]) {
-        def <#(p: Parsley[_]): Parsley[T] = builder.parser <* p
+        val parser: Parsley[T]
+        final def <#(p: Parsley[_]): Parsley[T] = parser <* p
     }
 
     object Let {
