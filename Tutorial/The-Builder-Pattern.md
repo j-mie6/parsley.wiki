@@ -15,4 +15,73 @@ unconvinced so far that parser combinators look very similar to the grammar they
 this may change your perspective.
 -->
 
-TODO
+By this point, we've seen how to effectively build expression parsers, lexers, and how to handle whitespace in a clean way. However, something we've not touched on yet is how to encode the position information into any data-types produced by our parsers. In fact, the way we can build our results from our parsers can be greatly improved. We'll focus on expanding the same parser from the previous pages, since in its current form it has a variety of different types of constructors. What I will do, however it expand it with some basic `let`-binding expressions. We'll use the same `lexer` object as before, but I will add the keywords `let` and `in` to the keyword set. Previously, the grammar we were working with would have been:
+
+```bnf
+<number>     ::= ...
+<identifier> ::= ...
+<atom>       ::= '(' <expr> ')' | <number> | <identifier>
+<negated>    ::= 'negate' <negated> | <atom>
+<term>       ::= <term> '*' <atom> | <atom>
+<expr>       ::= <expr> ('+' | '-') <term> | <term>
+```
+
+We'll extend this to include a let syntax as follows:
+
+```bnf
+<let-binding> ::= 'let' <bindings> 'in' <expr> | <expr>
+<bindings>    ::= <binding> [';' [<bindings>]]
+<binding>     ::= <identifier> '=' <let-binding>
+```
+
+This will allow us to write programs like:
+
+```
+let x = 10;
+    y = let z = x + 4 in z * z;
+in x * y
+```
+
+Now let's see how this changes the parser:
+
+```scala
+import parsley.combinator.sepEndBy1
+import parsley.implicits.Lift2
+
+object ast {
+    sealed trait LetExpr
+    case class Let(bindings: List[Binding], x: Expr) extends LetExpr
+    case class Binding(v: String, x: LetExpr)
+
+    sealed trait Expr extends LetExpr
+    case class Add(x: Expr, y: Expr) extends Expr
+    case class Mul(x: Expr, y: Expr) extends Expr
+    case class Sub(x: Expr, y: Expr) extends Expr
+    case class Neg(x: Expr) extends Expr
+    case class Num(x: Int) extends Expr
+    case class Var(x: String) extends Expr
+}
+
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel, identifier}
+    import ast._
+
+    private lazy val atom: Parsley[Expr] =
+        "(" *> expr <* ")" <|> number.map(Num) <|> identifier.map(Var)
+    private lazy val expr = precedence[Expr](
+        atom,
+        Ops(Prefix)("negate" #> Neg),
+        Ops(InfixL)("*" #> Mul),
+        Ops(InfixL)("+" #> Add, "-" #> Sub))
+
+    private lazy val binding = Binding.lift(identifier, "=" *> letExpr)
+    private lazy val bindings = sepEndBy1(binding, ";")
+    private lazy val letExpr: Parsley[LetExpr] =
+      Let.lift("let" *> bindings, "in" *> expr) <|> expr
+
+    val parser = topLevel(letExpr)
+}
+```
+
+So far, so good. However, if I now said that we need to encode position information into our language's AST then things are going to need to change.
