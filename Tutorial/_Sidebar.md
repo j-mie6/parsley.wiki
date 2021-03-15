@@ -8,7 +8,7 @@
   3) **[Effective Whitespace Parsing](https://github.com/j-mie6/Parsley/wiki/Effective-Whitespace-Parsing)**
   4) **[Effective Lexing](https://github.com/j-mie6/Parsley/wiki/Effective-Lexing)**
   5) **[The Builder Pattern](https://github.com/j-mie6/Parsley/wiki/The-Builder-Pattern)**
-  * Interlude 1: Building a Parser for Haskell
+  * [Interlude 1: Building a Parser for Haskell](https://github.com/j-mie6/Parsley/wiki/Building-a-Parser-for-Haskell)
   6) **[Customising Error Messages](https://github.com/j-mie6/Parsley/wiki/Customising-Error-Messages)**
   7) **Advanced Error Messages**
   * Interlude 2: Adding Errors to the Haskell Parser
