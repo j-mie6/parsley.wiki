@@ -5,7 +5,7 @@ infix-right, prefix, and postfix. For example, this is a grammar for reading sim
 consisting of numbers, brackets, addition, subtraction and multiplication with the standard
 precedences and left associativity.
 
-```bnf
+```ebnf
 <number> ::= <digit>*
 <expr> ::= <expr> '+' <term> | <expr> '-' <term> | <term>
 <term> ::= <term> '*' <atom> | <atom>
