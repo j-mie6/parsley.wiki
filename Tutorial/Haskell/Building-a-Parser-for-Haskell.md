@@ -1,5 +1,5 @@
 
-```bnf
+```ebnf
 <program> ::= ((<data> | <declaration> | <clause>) '\n')*
 
 <data>         ::= 'data' <con-id> <var-id>* '=' <constructors>
