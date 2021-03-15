@@ -15,7 +15,7 @@ much time looking at the grammar, and instead we'll get started with the fairly 
 lexing.
 
 ```ebnf
-<program> ::= ((<data> | <declaration> | <clause>) '\n')*
+<program> ::= ((<data> | <declaration> | <clause>) NEWLINE)*
 
 <data>         ::= 'data' <con-id> <var-id>* '=' <constructors>
 <constructors> ::= <constructor> ['|' <constructors>]
@@ -53,7 +53,7 @@ lexing.
 <expr-10> ::= '\' <pattern>+ '->' <expr>
             | 'let' <clause> 'in' <expr>
             | 'if' <expr> 'then' <expr> 'else' <expr>
-            | 'case' <expr> 'of' '{' <alt> [(';'|'\n') <alt>]* '}'
+            | 'case' <expr> 'of' '{' <alt> [(';'|NEWLINE) <alt>]* '}'
             | <func-app>
 <alt> ::= <pattern> '->' <expr>
 <func-app> ::= <term>+
@@ -124,5 +124,6 @@ notation. One thing that's nice about it is that it clearly distinguishes betwee
 combinators and the grammar rules themselves. I've exposed `<int-or-float>` to our interface here, since it prevents any backtracking required by `<integer> | <float>`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still ensure it consumes whitespace!
 
 ## The AST + Builder Pattern
+Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the Builder pattern anyway, I get a choice about whether or not I want position tracking for each node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I did change my mind, I could do it here in each individual builder. More interesting will be what builder shapes I pick for each of the AST nodes.
 
 ## Parsing
