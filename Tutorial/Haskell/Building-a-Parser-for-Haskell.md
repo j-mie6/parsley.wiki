@@ -25,14 +25,16 @@ lexing.
 
 <clause>    ::= <var-id> <pattern>* [<guard>] '=' <expr>
 <pattern>   ::= <var-id> | <con-id>
-              | '(' <con-id> <arg>* ')'
+              | '(' <con-id> <pattern>* ')'
               | <literal>
+              | '()'
               | <pat-list>
               | <pat-tuple>
               | '_'
 <pat-tuple> ::= '(' <pattern> [',' <pattern>]* ')'
 <pat-list>  ::= '(' [<pattern> ':']+ (<pat-list> | <var-id>) ')'
-              | '[' <pattern>* ']'
+              | '[' ']'
+              | '[' <pattern>+ ']'
 <guard>     ::= '|' <expr>
 
 <type>      ::= <type-app> ['->' <type>]
@@ -124,6 +126,107 @@ notation. One thing that's nice about it is that it clearly distinguishes betwee
 combinators and the grammar rules themselves. I've exposed `<int-or-float>` to our interface here, since it prevents any backtracking required by `<integer> | <float>`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still ensure it consumes whitespace!
 
 ## The AST + Builder Pattern
-Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the Builder pattern anyway, I get a choice about whether or not I want position tracking for each node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I did change my mind, I could do it here in each individual builder. More interesting will be what builder shapes I pick for each of the AST nodes.
+Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the Builder pattern anyway, I get a choice about whether or not I want position tracking for each node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I did change my mind, I could do it here in each individual builder. More interesting will be what builder shapes I pick for each of the AST nodes. Let's start by just outlining the datatypes themselves and why they are how they are:
+
+```scala
+object ast {
+    case class HaskellProgram(lines: List[ProgramUnit])
+    sealed trait ProgramUnit
+    case class Data(id: ConId, tys: List[VarId], cons: List[Con]) extends ProgramUnit
+    case class Con(id: ConId, tys: List[Type])
+
+    case class Decl(id: VarId, ty: Type) extends ProgramUnit
+
+    case class Clause(id: VarId, pats: List[Pat], guard: Option[Expr], rhs: Expr) extends ProgramUnit
+    sealed trait Pat
+    case class ConPat(id: ConId, args: List[Pat]) extends Pat
+    case class TuplePat(elems: List[Pat]) extends Pat
+    sealed trait ListPat extends Pat
+    case class ConsPat(x: Pat, xs: ListPat) extends ListPat
+    case object EmptyListPat extends ListPat
+    case class ListLitPat(xs: List[Pat]) extends ListPat
+    case object Wild extends Pat
+
+    sealed trait Type
+    case class FunTy(argTy: TyApp, resTy: Type) extends Type
+    case class TyApp(atoms: List[TyAtom]) extends Type
+    sealed trait TyAtom extends Type
+    case object UnitTy extends TyAtom
+    case class ListTy(ty: Type) extends TyAtom
+    case class TupleTy(tys: List[Type]) extends TyAtom
+    // This is needed if we want to maximise the well-typedness of the parser
+    // For a parser as big as this one, it's definitely desirable: we can always
+    // weaken the types later if we want to!
+    case class ParenTy(ty: Type) extends TyAtom
+    case object ListConTy extends TyAtom
+    case object FunConTy extends TyAtom
+    case class TupleConTy(arity: Int) extends TyAtom
+
+    // We'll model this layer by layer, to maximise the flexiblity whilst maintaining
+    // The type safety: by using subtyping, we can avoid useless wrapper constructors
+    sealed trait Expr
+    case class WeakApp(f: Expr, arg: Expr1) extends Expr
+    sealed trait Expr1 extends Expr
+    case class Or(x: Expr2, y: Expr1) extends Expr1
+    sealed trait Expr2 extends Expr1
+    case class And(x: Expr3, y: Expr2) extends Expr2
+    sealed trait Expr3 extends Expr2
+    // We could certainly compress this by factoring out the op!
+    // Notice that these operators have Expr4 on both sides: this implies they are
+    // not left _or_ right associative! x < y < z is not legal in Haskell
+    // In fact, if we used GOps in the parser and removed subtyping,
+    // this would prevent us from accidentally using the InfixL or InfixR abstractions
+    // (but here, Expr4 <: Expr3)
+    case class Less(x: Expr4, y: Expr4) extends Expr3
+    case class LessEqual(x: Expr4, y: Expr4) extends Expr3
+    case class Greater(x: Expr4, y: Expr4) extends Expr3
+    case class GreaterEqual(x: Expr4, y: Expr4) extends Expr3
+    case class Equal(x: Expr4, y: Expr4) extends Expr3
+    case class NotEqual(x: Expr4, y: Expr4) extends Expr3
+    sealed trait Expr4 extends Expr3
+    case class Cons(x: Expr5, xs: Expr4) extends Expr4
+    case class Append(xs: Expr5, ys: Expr4) extends Expr4
+    sealed trait Expr5 extends Expr4
+    case class Add(x: Expr5, y: Expr6) extends Expr5
+    case class Sub(x: Expr5, y: Expr6) extends Expr5
+    sealed trait Expr6 extends Expr5
+    case class Negate(x: Expr6) extends Expr6
+    sealed trait Expr7 extends Expr6
+    case class Mul(x: Expr7, y: Expr8) extends Expr7
+    case class Div(x: Expr7, y: Expr8) extends Expr7
+    sealed trait Expr8 extends Expr7
+    case class Exp(x: Expr9, y: Expr8) extends Expr8
+    sealed trait Expr9 extends Expr8
+    case class Comp(f: Expr10, g: Expr9) extends Expr9
+    sealed trait Expr10 extends Expr9
+    case class Lam(args: List[Pat], body: Expr) extends Expr10
+    case class Let(binding: Clause, in: Expr) extends Expr10
+    case class If(cond: Expr, thenExpr: Expr, elseExpr: Expr) extends Expr10
+    case class Case(scrutinee: Expr, cases: List[Alt]) extends Expr10
+    case class Alt(pat: Pat, body: Expr)
+    case class StrongApp(terms: List[Term]) extends Expr10
+
+    sealed trait Term extends Expr10
+    case class ConId(v: String) extends Term with Pat with TyAtom
+    case class VarId(v: String) extends Term with Pat with TyAtom with ListPat
+    case object UnitVal extends Term
+    case object EmptyList extends Term
+    case class TupleConVal(arity: Int) extends Term
+    case class ParensVal(x: Expr) extends Term
+    case class TupleLit(xs: List[Expr]) extends Term
+    case class ListLit(xs: List[Expr]) extends Term
+
+    trait Literal extends Term with Pat
+    case class HsInt(x: Int) extends Literal
+    case class HsString(s: String) extends Literal
+    case class HsChar(c: Char) extends Literal
+    case class HsDouble(x: Double) extends Literal
+}
+```
+
+There is a lot of constructors here, but that's because the grammar is quite big. Notice that the shape of the AST roughly follows the shape of the grammar (down to the naming). Subtyping has been used where the same rule can appear in multiple places (`ConId` or `VarId` for instance). This helps keep the parser simple whilst still providing a level of type safety. We know, for instance, the associativity of the operators purely based on their types alone. By generalising, we can see that left-associative types are shaped like `(B, A) => B`, right associative ones as `(A, B) => B` and non-associative ones as `(A, A) => B`. This is a helpful guide for us, even though, due to subtyping, it's not as strictly enforced as it _could_ be.
+
+### The Builders
+Next up, we can define the builders for each of these AST nodes, the only annoyance being that because they are supposed to be _companion objects_ to the classes, they have to be defined in the same file. We could get around this by creating a separate builders object and not importing the AST in the parser object, but this will quickly fall apart as soon as we need to be explicit with our type annotations for the parser (we'd need to start renaming imported things from one of the objects to compensate). So I will define the builders in the same place as the AST nodes. Note that, when an AST node is already a `case object`, we can't give it a companion object, so this forms a good candidate to just extend `ParserBuilder`.
 
 ## Parsing
