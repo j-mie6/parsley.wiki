@@ -38,7 +38,7 @@ lexing.
 <guard>     ::= '|' <expr>
 
 <type>      ::= <type-app> ['->' <type>]
-<type-app>  ::= <type-atom>*
+<type-app>  ::= <type-atom>+
 <type-atom> ::= <type-con> | <var-id> | '()'  | '[' <type> ']' | '(' <type> (',' <type> ')')+ | '(' <type> ')'
 <type-con>  ::= <con-id> | '[]' | '(->)' | '(' ','+ ')'
 
@@ -123,10 +123,18 @@ lowercase case only, all Haskell keywords are lowercase). Notice that, in Scala,
 between backticks! For this parser, I'll go with this notation to make it match a little more
 closely with the grammar itself (and for variety): it's up to you whether or not you like this
 notation. One thing that's nice about it is that it clearly distinguishes between our
-combinators and the grammar rules themselves. I've exposed `<int-or-float>` to our interface here, since it prevents any backtracking required by `<integer> | <float>`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still ensure it consumes whitespace!
+combinators and the grammar rules themselves. I've exposed `<int-or-float>` to our interface
+here, since it prevents any backtracking required by `<integer> | <float>`. Also seen here, is
+the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
+ensure it consumes whitespace!
 
 ## The AST + Builder Pattern
-Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the Builder pattern anyway, I get a choice about whether or not I want position tracking for each node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I did change my mind, I could do it here in each individual builder. More interesting will be what builder shapes I pick for each of the AST nodes. Let's start by just outlining the datatypes themselves and why they are how they are:
+Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the
+Builder pattern anyway, I get a choice about whether or not I want position tracking for each
+node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I
+did change my mind, I could do it here in each individual builder. More interesting will be
+what builder shapes I pick for each of the AST nodes. Let's start by just outlining the
+datatypes themselves and why they are how they are:
 
 ```scala
 object ast {
@@ -148,9 +156,10 @@ object ast {
     case object Wild extends Pat
 
     sealed trait Type
-    case class FunTy(argTy: TyApp, resTy: Type) extends Type
-    case class TyApp(atoms: List[TyAtom]) extends Type
-    sealed trait TyAtom extends Type
+    case class FunTy(argTy: Type_, resTy: Type) extends Type
+    sealed trait Type_
+    case class TyApp(tyF: Type_, tyX: TyAtom) extends Type_
+    sealed trait TyAtom extends Type_
     case object UnitTy extends TyAtom
     case class ListTy(ty: Type) extends TyAtom
     case class TupleTy(tys: List[Type]) extends TyAtom
@@ -204,9 +213,10 @@ object ast {
     case class If(cond: Expr, thenExpr: Expr, elseExpr: Expr) extends Expr10
     case class Case(scrutinee: Expr, cases: List[Alt]) extends Expr10
     case class Alt(pat: Pat, body: Expr)
-    case class StrongApp(terms: List[Term]) extends Expr10
+    sealed trait Expr10_ extends Expr10
+    case class StrongApp(f: Expr10_, arg: Term) extends Expr10_
 
-    sealed trait Term extends Expr10
+    sealed trait Term extends Expr10_
     case class ConId(v: String) extends Term with Pat with TyAtom
     case class VarId(v: String) extends Term with Pat with TyAtom with ListPat
     case object UnitVal extends Term
@@ -224,9 +234,94 @@ object ast {
 }
 ```
 
-There is a lot of constructors here, but that's because the grammar is quite big. Notice that the shape of the AST roughly follows the shape of the grammar (down to the naming). Subtyping has been used where the same rule can appear in multiple places (`ConId` or `VarId` for instance). This helps keep the parser simple whilst still providing a level of type safety. We know, for instance, the associativity of the operators purely based on their types alone. By generalising, we can see that left-associative types are shaped like `(B, A) => B`, right associative ones as `(A, B) => B` and non-associative ones as `(A, A) => B`. This is a helpful guide for us, even though, due to subtyping, it's not as strictly enforced as it _could_ be.
+There is a lot of constructors here, but that's because the grammar is quite big. Notice that
+the shape of the AST roughly follows the shape of the grammar (down to the naming). Subtyping
+has been used where the same rule can appear in multiple places (`ConId` or `VarId` for
+instance). This helps keep the parser simple whilst still providing a level of type safety. We
+know, for instance, the associativity of the operators purely based on their types alone. By
+generalising, we can see that left-associative types are shaped like `(B, A) => B`, right
+associative ones as `(A, B) => B` and non-associative ones as `(A, A) => B`. This is a helpful
+guide for us, even though, due to subtyping, it's not as strictly enforced as it _could_ be.
 
 ### The Builders
-Next up, we can define the builders for each of these AST nodes, the only annoyance being that because they are supposed to be _companion objects_ to the classes, they have to be defined in the same file. We could get around this by creating a separate builders object and not importing the AST in the parser object, but this will quickly fall apart as soon as we need to be explicit with our type annotations for the parser (we'd need to start renaming imported things from one of the objects to compensate). So I will define the builders in the same place as the AST nodes. Note that, when an AST node is already a `case object`, we can't give it a companion object, so this forms a good candidate to just extend `ParserBuilder`.
+Next up, we can define the builders for each of these AST nodes, the only annoyance being that
+because they are supposed to be _companion objects_ to the classes, they have to be defined in
+the same file. We could get around this by creating a separate builders object and not
+importing the AST in the parser object, but this will quickly fall apart as soon as we need to
+be explicit with our type annotations for the parser (we'd need to start renaming imported
+things from one of the objects to compensate). So I will define the builders in the same place
+as the AST nodes. Note that, when an AST node is already a `case object`, we can't give it a
+companion object, so this forms a good candidate to just extend `ParserBuilder`. Since Parsley
+does not define `ParserBuilder` I'll again leave it here:
+
+```scala
+trait ParserBuilder[T] {
+    val parser: Parsley[T]
+    final def <#(p: Parsley[_]): Parsley[T] = parser <* p
+}
+```
+
+<!--
+// builder
+WeakApp
+Or
+And
+Cons
+Append
+Add
+Sub
+Negate
+Mul
+Div
+UnitVal
+EmptyList
+EmptyListPat
+ConsPat (?)
+Wild
+FunTy
+UnitTy
+ListConTy
+FunConTy
+
+// hmmm? regular?
+Less
+LessEqual
+Greater
+GreaterEqual
+Equal
+NotEqual
+
+// regular
+Lam
+Let
+If
+Case
+Alt
+ConId
+VarId
+TupleConVal
+ParensVal
+TupleLit
+ListLit
+HsInt
+HsString
+HsChar
+HsDouble
+Data
+Con
+Decl
+Clause
+ConPat
+TuplePat
+ListLitPat
+TupleConTy
+ParenTy
+TupleTy
+ListTy
+
+// None (reduceLeft)
+StrongApp
+TyApp
+-->
 
 ## Parsing
