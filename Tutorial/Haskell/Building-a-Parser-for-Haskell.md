@@ -33,8 +33,7 @@ lexing.
               | '_'
 <pat-tuple> ::= '(' <pattern> [',' <pattern>]* ')'
 <pat-list>  ::= '(' [<pattern> ':']+ (<pat-list> | <var-id>) ')'
-              | '[' ']'
-              | '[' <pattern>+ ']'
+              | '[' [<pattern> (',' <pattern>)*] ']'
 <guard>     ::= '|' <expr>
 
 <type>      ::= <type-app> ['->' <type>]
@@ -59,10 +58,10 @@ lexing.
             | <func-app>
 <alt> ::= <pattern> '->' <expr>
 <func-app> ::= <term>+
-<term> ::= <var-id> | <con-id> | '()' | '[]' | '(' ','+ ')'
+<term> ::= <var-id> | <con-id> | '()' | '(' ','+ ')'
          | '(' <expr> ')'
          | '(' <expr> (',' <expr>)+) ')'
-         | '[' <expr> (',' <expr>)+) ']'
+         | '[' [<expr> (',' <expr>)*] ']'
          | <literal>
 ```
 
@@ -151,7 +150,6 @@ object ast {
     case class TuplePat(elems: List[Pat]) extends Pat
     sealed trait ListPat extends Pat
     case class ConsPat(x: Pat, xs: ListPat) extends ListPat
-    case object EmptyListPat extends ListPat
     case class ListLitPat(xs: List[Pat]) extends ListPat
     case object Wild extends Pat
 
@@ -220,7 +218,6 @@ object ast {
     case class ConId(v: String) extends Term with Pat with TyAtom
     case class VarId(v: String) extends Term with Pat with TyAtom with ListPat
     case object UnitVal extends Term
-    case object EmptyList extends Term
     case class TupleConVal(arity: Int) extends Term
     case class ParensVal(x: Expr) extends Term
     case class TupleLit(xs: List[Expr]) extends Term
@@ -261,28 +258,35 @@ trait ParserBuilder[T] {
 }
 ```
 
-<!--
-// builder
-WeakApp
-Or
-And
-Cons
-Append
-Add
-Sub
-Negate
-Mul
-Div
-UnitVal
-EmptyList
-EmptyListPat
-ConsPat (?)
-Wild
-FunTy
-UnitTy
-ListConTy
-FunConTy
+Let's start with the builders that use the `ParserBuilder` abstraction. These are, excluding a couple of them, all of the operators, and the singletons.
 
+```scala
+object WeakApp extends ParserBuilder[(Expr, Expr1) => WeakApp] {
+    val parser = pure(WeakApp(_, _))
+}
+object Or extends ParserBuilder[(Expr2, Expr1) => Or] { val parser = pure(Or(_, _)) }
+object And extends ParserBuilder[(Expr3, Expr2) => And] { val parser = pure(And(_, _)) }
+object Cons extends ParserBuilder[(Expr5, Expr4) => Cons] { val parser = pure(Cons(_, _)) }
+object Append extends ParserBuilder[(Expr5, Expr4) => Append] { val parser = pure(Append(_, _)) }
+object Add extends ParserBuilder[(Expr5, Expr6) => Add] { val parser = pure(Add(_, _)) }
+object Sub extends ParserBuilder[(Expr5, Expr6) => Sub] { val parser = pure(Sub(_, _)) }
+object Negate extends ParserBuilder[Expr6 => Negate] { val parser = pure(Negate(_)) }
+object Mul extends ParserBuilder[(Expr7, Expr8) => Mul] { val parser = pure(Mul(_, _)) }
+object Div extends ParserBuilder[(Expr7, Expr8) => Div] { val parser = pure(Div(_, _)) }
+object Exp extends ParserBuilder[(Expr9, Expr8) => Exp] { val parser = pure(Exp(_, _)) }
+
+object ConPat extends ParserBuilder[(ConId, List[Pat]) => ConPat] {
+    val parser = pure(ConPat(_, _))
+}
+object FunTy extends ParserBuilder[(Type_, Type) => FunTy] { val parser = pure(FunTy(_, _)) }
+
+case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
+case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
+case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
+case object UnitVal extends Term with ParserBuilder[Term] { val parser = pure(UnitVal) }
+```
+
+<!--
 // hmmm? regular?
 Less
 LessEqual
