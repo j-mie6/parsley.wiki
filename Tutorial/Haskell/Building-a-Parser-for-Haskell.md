@@ -63,6 +63,8 @@ lexing.
          | '(' <expr> (',' <expr>)+) ')'
          | '[' [<expr> (',' <expr>)*] ']'
          | <literal>
+<var-id> ::= VAR-ID
+<con-id> ::= CON-ID
 ```
 
 ## Lexing
@@ -93,15 +95,15 @@ object lexer {
     private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).map {
         case (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
     }
-    val `<con-id>` = idMaker(upper)
-    val `<var-id>` = idMaker(lower).filterOut {
+    val CON_ID = idMaker(upper)
+    val VAR_ID = idMaker(lower).filterOut {
         case k if haskell.keywords(k) => s"keyword $k cannot be used as an identifier"
     }
-    val `<integer>` = lexer.natural
-    val `<float>` = lexer.float
-    val `<int-or-float>` = lexer.naturalOrFloat
-    val `<string>` = lexer.stringLiteral
-    val `<char>` = lexer.charLiteral
+    val INTEGER = lexer.natural
+    val FLOAT = lexer.float
+    val INT_OR_FLOAT = lexer.naturalOrFloat
+    val STRING = lexer.stringLiteral
+    val CHAR = lexer.charLiteral
 
     val NEWLINE = void(lexer.lexeme(newline))
 
@@ -118,14 +120,8 @@ The only tricky bit here is identifiers. Ideally, we can make a distinction betw
 constructor ids and variable ids. Also, the `'` character is only available on the end of an
 identifier. I've made a `idMaker` combinator to deal with this, which first builds an
 identifier of the correct type and then, like usual, verifies it isn't a keyword (in the
-lowercase case only, all Haskell keywords are lowercase). Notice that, in Scala, anything goes
-between backticks! For this parser, I'll go with this notation to make it match a little more
-closely with the grammar itself (and for variety): it's up to you whether or not you like this
-notation. One thing that's nice about it is that it clearly distinguishes between our
-combinators and the grammar rules themselves. I've exposed `<int-or-float>` to our interface
-here, since it prevents any backtracking required by `<integer> | <float>`. Also seen here, is
-the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
-ensure it consumes whitespace!
+lowercase case only, all Haskell keywords are lowercase). I've exposed `INT_OR_FLOAT` to our interface here, since it prevents any backtracking required by `INTEGER | FLOAT`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
+ensure it consumes whitespace! The reason I have picked the shouty-case names is to mimic how tokens sometimes look in grammars. This is purely stylistic, but will help us distinguish between parts of our parser and the primitives of our lexer.
 
 ## The AST + Builder Pattern
 Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the
@@ -417,3 +413,88 @@ object ListTy {
 </details>
 
 ## Parsing
+Now it's finally time to tackle the parser itself. Remember, our lexer handles all whitespace
+(except newlines) for us, and our builders would handle position information for us. The type of
+the AST is going to help us make sure that the parsers are constructed in the right way. One
+concern we need to be aware of is notice areas of the grammar where ambiguity lies, and make sure
+we resolve it properly with `attempt` (and only when needed!). Let's start at the bottom and work
+our way up: this means tackling, in order, atoms, expressions, patterns, clauses, types,
+declarations, and then finally data.
+
+### Atoms of the Expression
+Let's make a start with `<term>`. There is nothing particular special about this, but we will need
+to be careful to handle the difference between tupled expressions and parenthesised expressions.
+There are a couple of ways we can try and tackle this: the first is to write both cases out and be
+sure to `attempt` one of them, so we can back out if required. The second is to parse them as one
+case together and then disambiguate which of the constructors should be used in a builder! I'm
+going to take the first approach for now, and then we can revisit later. Now for the `<term>`
+parser:
+
+```scala
+object parser {
+    import lexer._
+    import implicits.implicitLexeme
+    import ast._
+    import parsley.combinator.{sepBy, sepBy1}
+
+    def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
+
+    private val `<expr>`: Parsley[Expr] = ???
+
+    private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitVal <# "()")
+                        <\> TupleConVal("(" *> count1(",") <* ")")
+                        <\> ParensVal("(" *> `<expr>` <* ")")
+                        <|> TupleLit("(" *> sepBy1(`<expr>`, ",") <* ")")
+                        <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                        <|> `<literal>`)
+    private val `<literal>` = HsDouble(FLOAT) <\> HsInt(INTEGER) <|> HsString(STRING) <|> HsChar(CHAR)
+
+    private val `<var-id>` = VarId(VAR_ID)
+    private val `<con-id>` = ConId(CON_ID)
+}
+
+```
+
+Here, I've followed the structure of the grammar quite closely. I'm making use of the `sepBy` and
+`sepBy1` combinators to handle the comma separated values and parse them into a list. Notice that
+there are three instances of backtracking _alone_ in this parser. Tuple constructions (like
+`(,,,)`), parenthesised values, and tuple literals all share the `(` token. That being said, so
+does `()`, but there it's been treated as a single atomic token by our `implicitLexeme`, so no
+backtracking required at the branching level. As I said, this could get expensive, so we will
+re-visit it later. The same crops up with `FLOAT` and `INTEGER`, which may also overlap with each
+other: again, we will re-visit this later and use the `FLOAT_OR_INT` token instead. To deal with
+the number of `,` representing the arity of a tuple constructor operator, I've also drafted up a
+`count1` combinator, which will parse its given parser one or more times, counting the number of
+successes. You'll also notice that, in Scala, anything goes between backticks! For this parser,
+I'll go with this notation to make it match a little more closely with the grammar itself (and for
+variety): it's up to you whether or not you like this notation. One thing that's nice about it is
+that it clearly distinguishes between our combinators and the grammar rules themselves.
+
+## Optimising the Parser
+<!--
+
+```scala
+object ast {
+    ...
+    /*
+    object ParensVal {
+        def apply(x: =>Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
+    }
+    object TupleLit {
+        def apply(xs: =>Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
+    }*/
+    object TupleOrParens {
+        def apply(xs: =>Parsley[List[Expr]]): Parsley[Term] = xs.map {
+            case List(x) => ParensVal(x)
+            case xs => TupleLit(xs)
+        }
+    }
+}
+```
+
+Now, using this new builder, we can handle both cases together and not have to worry about it.
+This is another advantage of using the builders: the logic needed to chose between them here, or
+indeed any logic that pertains to validating a structure post-parse, can be performed away from
+the main parsing logic.
+
+-->
