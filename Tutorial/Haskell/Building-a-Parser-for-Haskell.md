@@ -261,9 +261,7 @@ trait ParserBuilder[T] {
 Let's start with the builders that use the `ParserBuilder` abstraction. These are, excluding a couple of them, all of the operators, and the singletons.
 
 ```scala
-object WeakApp extends ParserBuilder[(Expr, Expr1) => WeakApp] {
-    val parser = pure(WeakApp(_, _))
-}
+object WeakApp extends ParserBuilder[(Expr, Expr1) => WeakApp] { val parser = pure(WeakApp(_, _)) }
 object Or extends ParserBuilder[(Expr2, Expr1) => Or] { val parser = pure(Or(_, _)) }
 object And extends ParserBuilder[(Expr3, Expr2) => And] { val parser = pure(And(_, _)) }
 object Cons extends ParserBuilder[(Expr5, Expr4) => Cons] { val parser = pure(Cons(_, _)) }
@@ -275,9 +273,7 @@ object Mul extends ParserBuilder[(Expr7, Expr8) => Mul] { val parser = pure(Mul(
 object Div extends ParserBuilder[(Expr7, Expr8) => Div] { val parser = pure(Div(_, _)) }
 object Exp extends ParserBuilder[(Expr9, Expr8) => Exp] { val parser = pure(Exp(_, _)) }
 
-object ConPat extends ParserBuilder[(ConId, List[Pat]) => ConPat] {
-    val parser = pure(ConPat(_, _))
-}
+object ConPat extends ParserBuilder[(ConId, List[Pat]) => ConPat] { val parser = pure(ConPat(_, _) }
 object FunTy extends ParserBuilder[(Type_, Type) => FunTy] { val parser = pure(FunTy(_, _)) }
 
 case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
@@ -286,46 +282,138 @@ case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pu
 case object UnitVal extends Term with ParserBuilder[Term] { val parser = pure(UnitVal) }
 ```
 
-<!--
-// hmmm? regular?
-Less
-LessEqual
-Greater
-GreaterEqual
-Equal
-NotEqual
+There's, again, nothing much to see here:
 
-// regular
-Lam
-Let
-If
-Case
-Alt
-ConId
-VarId
-TupleConVal
-ParensVal
-TupleLit
-ListLit
-HsInt
-HsString
-HsChar
-HsDouble
-Data
-Con
-Decl
-Clause
-ConPat
-TuplePat
-ListLitPat
-TupleConTy
-ParenTy
-TupleTy
-ListTy
+* The case objects at the end now also extend the `ParserBuilder` for their supertype
+* Since none of these classes have position tracking, the parsers are just `pure`. This does
+  not impact performance
 
-// None (reduceLeft)
-StrongApp
-TyApp
--->
+The next set are more interesting, because on first look you might have assumed they would be just
+like the previous operators.
+
+```scala
+import parsley.implicits.Map2
+object Less {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Less] = (x, y).map(Less(_, _))
+}
+object LessEqual {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[LessEqual] = (x, y).map(LessEqual(_, _))
+}
+object Greater {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Greater] = (x, y).map(Greater(_, _))
+}
+object GreaterEqual {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[GreaterEqual] = (x, y).map(GreaterEqual(_, _))
+}
+object Equal {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Equal] = (x, y).map(Equal(_, _))
+}
+object NotEqual {
+    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[NotEqual] = (x, y).map(NotEqual(_, _))
+}
+```
+
+The reason we've chosen this style of builder is because the operators are not left or right
+associative. As such, they are _not_ going to be part of the precedence table we'll build in the
+main parser. The rest of the builders are straight forward, so I'll include them in a spoiler
+below, since they are pretty mechanical, like those we've already seen. Again, we could omit the
+builders in this parser, since we aren't interested in position information: but it would be a
+pain to change later if we change our minds. Notably though, there are two AST nodes I'm _not_
+going to give builders to: `StrongApp`, `TyApp`. If you look at the grammar, you'll see that the
+two relevant rules are both just `many`-like. Another option for these datatypes would have been
+to have taken a `List` of the sub-parses. But, morally, Haskell function applications are done one
+at a time so I've not flattened the structure, and as we'll see, we'll use a `reduce` to handle
+these cases. In reality, providing a position to either of these two nodes is quite difficult,
+because they are actually both delimited by `' '`, so there really isn't a sensible position to
+latch on to.
+
+<details>
+<summary>The remainder of the builders</summary>
+<p>
+
+```scala
+object Lam {
+    def apply(args: =>Parsley[List[Pat]], body: =>Parsley[Expr]): Parsley[Lam] = (args, body).map(Lam(_, _))
+}
+object Let {
+    def apply(binding: =>Parsley[Clause], in: =>Parsley[Expr]): Parsley[Let] = (binding, in).map(Let(_, _))
+}
+object If {
+    def apply(cond: =>Parsley[Expr], thenExpr: =>Parsley[Expr], elseExpr: =>Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).map(If(_, _, _))
+}
+object Case {
+    def apply(scrutinee: =>Parsley[Expr], cases: =>Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).map(Case(_, _))
+}
+object Alt {
+    def apply(pat: =>Parsley[Pat], body: =>Parsley[Expr]): Parsley[Alt] = (pat, body).map(Alt(_, _))
+}
+object ConId {
+    def apply(v: =>Parsley[String]): Parsley[ConId] = v.map(ConId(_))
+}
+object VarId {
+    def apply(v: =>Parsley[String]): Parsley[VarId] = v.map(VarId(_))
+}
+object TupleConVal {
+    def apply(arity: =>Parsley[Int]): Parsley[TupleConVal] = arity.map(TupleConVal(_))
+}
+object ParensVal {
+    def apply(x: =>Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
+}
+object TupleLit {
+    def apply(xs: =>Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
+}
+object ListLit {
+    def apply(xs: =>Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
+}
+object HsInt {
+    def apply(x: =>Parsley[Int]): Parsley[HsInt] = x.map(HsInt(_))
+}
+object HsString {
+    def apply(s: =>Parsley[String]): Parsley[HsString] = s.map(HsString(_))
+}
+object HsChar {
+    def apply(c: =>Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
+}
+object HsDouble {
+    def apply(x: =>Parsley[Double]): Parsley[HsDouble] = x.map(HsDouble(_))
+}
+object Data {
+    def apply(id: =>Parsley[ConId], tys: =>Parsley[List[VarId]], cons: =>Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).map(Data(_, _, _))
+}
+object Con {
+    def apply(id: =>Parsley[ConId], tys: =>Parsley[List[Type]]): Parsley[Con] = (id, tys).map(Con(_, _))
+}
+object Decl {
+    def apply(id: =>Parsley[VarId], ty: =>Parsley[Type]): Parsley[Decl] = (id, ty).map(Decl(_, _))
+}
+object Clause {
+    def apply(id: =>Parsley[VarId], pats: =>Parsley[List[Pat]], guard: =>Parsley[Option[Expr]], rhs: =>Parsley[Expr]): Parsley[Clause] =
+        (id, pats, guard, rhs).map(Clause(_, _, _, _))
+}
+object TuplePat {
+    def apply(elems: =>Parsley[List[Pat]]): Parsley[TuplePat] = elems.map(TuplePat(_))
+}
+object ConsPat {
+    def apply(x: =>Parsley[Pat], xs: =>Parsley[ListPat]): Parsley[ConsPat] = (x, xs).map(ConsPat(_, _))
+}
+object ListLitPat {
+    def apply(xs: =>Parsley[List[Pat]]): Parsley[ListLitPat] = xs.map(ListLitPat(_))
+}
+object TupleConTy {
+    def apply(arity: =>Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
+}
+object ParenTy {
+    def apply(ty: =>Parsley[Type]): Parsley[ParenTy] = ty.map(ParenTy(_))
+}
+object TupleTy {
+    def apply(tys: =>Parsley[List[Type]]): Parsley[TupleTy] = tys.map(TupleTy(_))
+}
+object ListTy {
+    def apply(ty: =>Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
+}
+```
+
+</p>
+</details>
 
 ## Parsing

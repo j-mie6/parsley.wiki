@@ -335,7 +335,7 @@ object expressions {
 This is our final parser which compiles fine, and tracks positions correctly. As we can see, all of the work we needed to handle the position tracking, AST node building, whitespace handling and lexing has all been abstracted elsewhere, leaving a clean core. For completeness, here's the entire file:
 
 <details>
-<summary>The full completed parser</code> </summary>
+<summary>The full completed parser</summary>
 <p>
 
 ```scala
