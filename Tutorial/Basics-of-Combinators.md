@@ -35,13 +35,13 @@ import parsley.Parsley
 import parsley.character.anyChar
 
 val p: Parsley[Char] = anyChar
-p.runParser("a") // returns Success('a')
-p.runParser("1") // returns Success('1')
-p.runParser("")  // returns Failure(..)
+p.parse("a") // returns Success('a')
+p.parse("1") // returns Success('1')
+p.parse("")  // returns Failure(..)
 ```
 
 The `Parsley` type is the type of parsers. The type parameter `Char` here represents what type
-the parser will return when it has been executed using `runParser(input)`. Soon we will see an
+the parser will return when it has been executed using `parse(input)`. Soon we will see an
 example with a different type. Parsers, when executed, return a `Result[A]` for whatever `A` the
 parser returned: this is one of `Success` containing the value or `Failure` containing an error
 message. This is the basic workflow when using parsers. The `anyChar` parser will read any single
@@ -55,8 +55,8 @@ import parsley.character.char
 
 val ab: Parsley[(Char, Char)] = char('a') <~> char('b')
 
-ab.runParser("ab") // returns Success(('a', 'b'))
-ab.runParser("a") // returns Failure(..)
+ab.parse("ab") // returns Success(('a', 'b'))
+ab.parse("a") // returns Failure(..)
 ```
 
 A few new things have appeared in this new example. Firstly, notice that, unlike before, we are
@@ -109,9 +109,9 @@ import parsley.Parsley
 import parsley.character.satisfy
 
 val digit = satisfy(_.isDigit)
-digit.runParser("1") // returns Success('1')
-digit.runParser("2") // returns Success('2')
-digit.runParser("a") // returns Failure(..)
+digit.parse("1") // returns Success('1')
+digit.parse("2") // returns Success('2')
+digit.parse("a") // returns Failure(..)
 ```
 
 This is, however, already implemented by `parsley.character.digit`. Parsley is very rich in terms
@@ -135,7 +135,7 @@ import parsley.Parsley, Parsley._
 import parsley.character.satisfy
 
 val digit: Parsley[Int] = satisfy(_.isDigit).map(_.asDigit)
-digit.runParser("1") // returns Success(1)
+digit.parse("1") // returns Success(1)
 ```
 
 Here we can see that the digit parser is no longer type `Parsley[Char]` but type `Parsley[Int]`.
@@ -179,11 +179,11 @@ import parsley.Parsley
 import parsley.character.string
 
 val abc = string("abc")
-abc.runParser("abc") // returns Success("abc")
-abc.runParser("abcd") // returns Success("abc")
-abc.runParser("ab") // returns Failure(..)
-abc.runParser("a bc") // returns Failure(..)
-abc.runParser("dabc") // returns Failure(..)
+abc.parse("abc") // returns Success("abc")
+abc.parse("abcd") // returns Success("abc")
+abc.parse("ab") // returns Failure(..)
+abc.parse("a bc") // returns Failure(..)
+abc.parse("dabc") // returns Failure(..)
 ```
 
 Notice how the result of the parser is a string. The `string` combinator reads a specific string
@@ -194,9 +194,9 @@ far:
 import parsley.Parsley, Parsley._
 import parsley.character.{char, string}
 
-(string("abc") <* char 'd').runParser("abcd") // returns Success("abc")
-(string("abc") ~> char 'd').runParser("abcd") // returns Success('d')
-(string("abc") <~> char 'd').runParser("abcd") // returns Success(("abc", 'd'))
+(string("abc") <* char 'd').parse("abcd") // returns Success("abc")
+(string("abc") ~> char 'd').parse("abcd") // returns Success('d')
+(string("abc") <~> char 'd').parse("abcd") // returns Success(("abc", 'd'))
 ```
 
 Now let's start building the `string` combinator from scratch! Bear in mind, that unlike in Haskell,
@@ -223,7 +223,7 @@ combinator called `pure`, which reads no input and returns what's given to it:
 import parsley.Parsley, Parsley._
 
 // def pure[A](x: A): Parsley[A]
-// pure(7).runParser("") returns Success(7)
+// pure(7).parse("") returns Success(7)
 def helper(cs: List[Char]): Parsley[List[Char]] = cs match {
     case Nil     => pure(Nil)
     case c :: cs => ???
@@ -289,13 +289,13 @@ write `char` or `string`.
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 
 val aOrB = 'a' <|> 'b'
 
-aOrB.runParser("a") // returns Success('a')
-aOrB.runParser("b") // returns Success('b')
-aOrB.runParser("c") // returns Failure(..)
+aOrB.parse("a") // returns Success('a')
+aOrB.parse("b") // returns Success('b')
+aOrB.parse("c") // returns Failure(..)
 ```
 
 Here, the `<|>` combinator (pronounced "alt" or "or") allows the parser to try an alternative
@@ -308,16 +308,16 @@ and branching interact:
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.{charLift, stringLift}
+import parsley.implicits.character.{charLift, stringLift}
 
 val p = 'a' *> ("a" <|> "bc") <* 'd'
 
-p.runParser("bcd") // fails, there isn't an 'a'
-p.runParser("ad") // fails, why?
-p.runParser("aae") // fails, why?
-p.runParser("abcde") // what happens here, what does it return (and the type)?
-p.runParser("aad") // what happens here, what is the type it returns?
-p.runParser(" aad") // what about this
+p.parse("bcd") // fails, there isn't an 'a'
+p.parse("ad") // fails, why?
+p.parse("aae") // fails, why?
+p.parse("abcde") // what happens here, what does it return (and the type)?
+p.parse("aad") // what happens here, what is the type it returns?
+p.parse(" aad") // what about this
 ```
 
 Think about the what results you expect from each of these, and then try them out in a REPL to
@@ -327,13 +327,13 @@ we put longer strings inside the branches:
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.stringLift
+import parsley.implicits.character.stringLift
 
 val p = "abc" <|> "def" <|> "dead"
 
-p.runParser("abc") // returns Success("abc")
-p.runParser("def") // returns Success("def")
-p.runParser("dead") // returns Failure(..)
+p.parse("abc") // returns Success("abc")
+p.parse("def") // returns Success("def")
+p.parse("dead") // returns Failure(..)
 ```
 
 Ah, we have a problem! The first two alternatives parse fine, but the last one does not? The answer
@@ -342,16 +342,16 @@ problem ourselves using the combinators found in `parsley.debug`:
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.stringLift
+import parsley.implicits.character.stringLift
 import parsley.debug._
 
 val p = ("abc".debug("reading abc") <|>
             ("def".debug("reading def") <|> "dead".debug("reading dead")).debug("second branch")
         ).debug("first branch")
 
-p.runParser("abc") // returns Success("abc")
-p.runParser("def") // returns Success("def")
-p.runParser("dead") // returns Failure(..)
+p.parse("abc") // returns Success("abc")
+p.parse("def") // returns Success("def")
+p.parse("dead") // returns Failure(..)
 ```
 
 The `debug` combinator can be attached to any operation (by default Parsley associates `<|>` to the
@@ -360,7 +360,7 @@ the debug and when it exits, along with information about the state of the parse
 three printouts:
 
 ```
-scala> p.runParser("abc")
+scala> p.parse("abc")
 >first branch> (1, 1): abc•
                        ^
   >reading abc> (1, 1): abc•
@@ -370,7 +370,7 @@ scala> p.runParser("abc")
 <first branch< (1, 4): abc• Good
                           ^
 
-scala> p.runParser("def")
+scala> p.parse("def")
 >first branch> (1, 1): def•
                        ^
   >reading abc> (1, 1): def•
@@ -388,7 +388,7 @@ scala> p.runParser("def")
 <first branch< (1, 4): def• Good
                           ^
 
-scala> p.runParser("dead")
+scala> p.parse("dead")
 >first branch> (1, 1): dead•
                        ^
   >reading abc> (1, 1): dead•
@@ -419,13 +419,13 @@ to remove the common leading string of the last two alternatives like so:
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.{charLift, stringLift}
+import parsley.implicits.character.{charLift, stringLift}
 
 val p = "abc" <|> ("de" *> ('f' #> "def" <|> "ad" #> "dead"))
 
-p.runParser("abc") // returns Success("abc")
-p.runParser("def") // returns Success("def")
-p.runParser("dead") // returns Success("dead")
+p.parse("abc") // returns Success("abc")
+p.parse("def") // returns Success("def")
+p.parse("dead") // returns Success("dead")
 ```
 
 In this version of the parser, the leading `"de"` has been factored out, leaving an alternative
@@ -445,15 +445,15 @@ combinator that permits backtracking to happen, called `attempt`. Let's see it i
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.stringLift
+import parsley.implicits.character.stringLift
 import parsley.debug._
 
 val p = "abc" <|> attempt("def") <|> "dead"
 val q = "abc" <|> (attempt("def".debug("reading def")).debug("backtrack!") <|>
                    "dead".debug("reading dead")).debug("branch")
 
-p.runParser("dead") // returns Success("dead")
-q.runParser("dead")
+p.parse("dead") // returns Success("dead")
+q.parse("dead")
 /*
 >branch> (1, 1): dead•
                  ^
@@ -500,7 +500,7 @@ this, which we'll explore now:
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.anyChar
-import parsley.implicits.stringLift
+import parsley.implicits.character.stringLift
 
 // def lookAhead[A](p: Parsley[A]): Parsley[A]
 // def notFollowedBy(p: Parsley[_]): Parsley[Unit]
@@ -508,12 +508,12 @@ import parsley.implicits.stringLift
 val eof = notFollowedBy(anyChar)
 val abcOnly = "abc" <* eof
 
-abcOnly.runParser("abc") // returns Success("abc")
-abcOnly.runParser("abcd") // returns Failure(..)
+abcOnly.parse("abc") // returns Success("abc")
+abcOnly.parse("abcd") // returns Failure(..)
 
 val p = "abc".debug("abc") <* lookAhead("!!".debug("!!")).debug("lookahead")
 
-p.runParser("abc!!")
+p.parse("abc!!")
 /*
 >abc> (1, 1): abc!•
               ^
@@ -529,7 +529,7 @@ p.runParser("abc!!")
                        ^
 */
 
-p.runParser("abc!")
+p.parse("abc!")
 /*
 >abc> (1, 1): abc!•
               ^
@@ -600,7 +600,8 @@ implemented with everything we've seen so far. You can find them all, and many m
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.combinator.{many, some, optional, eof}
-import parsley.implicits.{charLift, stringLift, voidImplicitly}
+import parsley.implicits.character.{charLift, stringLift}
+import parsley.implicits.combinator.voidImplicitly
 import parsley.character.{noneOf, oneOf, anyChar}
 
 // regex .at
@@ -659,19 +660,19 @@ comes to mind...):
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 import parsley.combinator.{skipMany, eof}
 
 lazy val matching: Parsley[Unit] = skipMany('(' *> matching <* ')')
 val onlyMatching = matching <* eof
 
-onlyMatching.runParser("") // succeeds
-onlyMatching.runParser("(") // fails
-onlyMatching.runParser("()") // succeeds
-onlyMatching.runParser("()()()") // succeeds
-onlyMatching.runParser("(((())))") // succeeds
-onlyMatching.runParser("(((()))()()(()))") // succeeds
-onlyMatching.runParser("(((()))(()()(()))") // fails
+onlyMatching.parse("") // succeeds
+onlyMatching.parse("(") // fails
+onlyMatching.parse("()") // succeeds
+onlyMatching.parse("()()()") // succeeds
+onlyMatching.parse("(((())))") // succeeds
+onlyMatching.parse("(((()))()()(()))") // succeeds
+onlyMatching.parse("(((()))(()()(()))") // fails
 ```
 
 There's a bit to unpack here! Firstly, the type ascription here on `matching` isn't optional: when
@@ -716,11 +717,11 @@ Before we move on with a more fleshed out example, I want to annotate the `match
 `matching` parser itself):
 
 <details>
-<summary>Trace of <code>onlyMatchingDebug.runParser("(()(()))")</code> </summary>
+<summary>Trace of <code>onlyMatchingDebug.parse("(()(()))")</code> </summary>
 <p>
 
 ```
-scala> onlyMatchingDebug.runParser("(()(()))")
+scala> onlyMatchingDebug.parse("(()(()))")
 >matching> (1, 1): (()(()
                    ^
   >left> (1, 1): (()(()
@@ -834,32 +835,34 @@ less efficient) and will give a sense of how the solution works out.
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.{stringLift, Lift2, Map2}
+import parsley.implicits.character.stringLift
+import parsley.implicits.lift.Lift2
+import parsley.implicits.zipped.Zipped2
 
 val or = (x: Boolean, y: Boolean) => x || y
 
 //      <expr>                ::=        <term>   '||' <expr>  | <term>
 lazy val expr: Parsley[Boolean] = or.lift(term <* "||", expr) <\> term
 //      <term>                ::= <not>   '&&' <term>              | <not>
-lazy val term: Parsley[Boolean] = (not <* "&&", term).map(_ && _) <\> not
+lazy val term: Parsley[Boolean] = (not <* "&&", term).zipped(_ && _) <\> not
 //      <not>                ::= '!'   <not>         | <atom>
 lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
 // <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
 val atom    = "true" #> true <|> "false" #> false <|> ("(" *> expr <* ")")
 
-expr.runParser("!false") // returns Success(true)
-expr.runParser("true&&!(false||true)") // returns Success(false)
+expr.parse("!false") // returns Success(true)
+expr.parse("true&&!(false||true)") // returns Success(false)
 ```
 
-Here I've introduced a tiny bit of sugar: by importing `implicits.Lift2`, I've enabled the `lift`
+Here I've introduced a tiny bit of sugar: by importing `implicits.lift.Lift2`, I've enabled the `lift`
 method on two argument functions: essentially the same as `lift2` itself:
 `(or.lift _): (Parsley[Boolean], Parsley[Boolean]) => Parsley[Boolean]`. The `lift` is used to
 actually perform our desired actions: when we read ` || ` we want to actually combine the results
 with `||`! However, you'll notice I had to define it as a function with an explicit type signature:
 this is because Scala is reluctant to perform inference on the lambda when the argument types aren't
-known. To mitigate this, `implicits.Map2` provides the same functionality, but where `.map` is called
+known. To mitigate this, `implicits.zipped.Zipped2` provides the same functionality, but where `.zipped` is called
 on a tuple, notice how this means that a raw unannotated lambda can be used: this is because Scala
-has already learnt information about what types the arguments should have! Try to use the tupled `map`
+has already learnt information about what types the arguments should have! Try to use the tupled `zipped`
 notation sparingly, however: the backwards application makes it a little trickier to notice the `,`s
 in the brackets. Try to only use it when you only have _small_ parsers as arguments and `lift` when
 it works fine.
@@ -873,7 +876,8 @@ said, is to implement the second grammar. This is, as we'll see, a little tricke
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.implicits.{stringLift, Lift2}
+import parsley.implicits.character.stringLift
+import parsley.implicits.lift.Lift2
 import parsley.combinator.option
 
 val and = (y: Boolean) => (x: Boolean) => x && y
@@ -890,8 +894,8 @@ lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
 // <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
 val atom    = "true" #> true <|> "false" #> false <|> ("(" *> expr <* ")")
 
-expr.runParser("!false") // returns Success(true)
-expr.runParser("true&&!(false||true)") // returns Success(false)
+expr.parse("!false") // returns Success(true)
+expr.parse("true&&!(false||true)") // returns Success(false)
 ```
 
 The new example is the more efficient, linear time, form of the parser. Here I've employed two

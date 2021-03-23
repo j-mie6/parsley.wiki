@@ -14,4 +14,3 @@
   * Interlude 2: Adding Errors to the Haskell Parser
   8) **Indentation Sensitive Parsing**
   * Interlude 3: Supporting the Haskell Offside Rule
-* **[The Newstyle API vs the Oldstyle API](https://github.com/j-mie6/Parsley/wiki/The-Newstyle-API-vs-the-Oldstyle-API)**

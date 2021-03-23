@@ -33,8 +33,7 @@ implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](
-  atom,
+lazy val expr = precedence[Int](atom)(
   Ops(InfixL)("*" #> (_ * _)),
   Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 
@@ -45,7 +44,7 @@ So, before, we saw how this ran on succesful cases. Let's now start to see how i
 input.
 
 ```
-p.runParser("5d")
+p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", digit, end of input, or whitespace
@@ -73,7 +72,7 @@ in the parser: `5(` or `5)` makes no sense either. As another small example, let
 to the error if we add a space between the 5 and the d.
 
 ```
-p.runParser("5 d")
+p.parse("5 d")
 (line 1, column 3):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", end of input, or whitespace
@@ -103,6 +102,8 @@ can we start making improvements? There are five combinators available to us for
   and move onto other alternatives, the reasons may be lost. But they can still be quite nice when
   used in the correct place!
 
+All of these can be found in the `parsley.errors.combinator` module.
+
 ## Using `label`
 From this section, we are only going to be using `label` and `hide`, as they are by far the most useful
 and effective of the five methods. That being said, `explain` can be _very_ useful, but we'll find
@@ -110,6 +111,7 @@ there are no compelling use-cases for it in this example. Let's start off by giv
 `comment` and see what happens:
 
 ```scala
+import parsley.errors.combinator._
 ...
 val comment = (lineComment <|> multiComment).label("comment")
 ...
@@ -118,7 +120,7 @@ val comment = (lineComment <|> multiComment).label("comment")
 Now let's run our parser from before:
 
 ```
-p.runParser("5d")
+p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", comment, digit, end of input, or whitespace
@@ -138,6 +140,7 @@ able to write whitespace in places, it's not _usually_ the solution to someone's
 it a good candidate for the `hide` combinator:
 
 ```scala
+import parsley.errors.combinator._
 ...
 val skipWhitespace = skipMany(whitespace <|> comment).hide
 ...
@@ -146,7 +149,7 @@ val skipWhitespace = skipMany(whitespace <|> comment).hide
 Now let's check again:
 
 ```
-p.runParser("5d")
+p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", digit, or end of input
@@ -158,7 +161,7 @@ Great! The `hide` combinator has removed the information from the error message,
 looking a lot cleaner. But what if we started writing a comment, what would happen then?
 
 ```
-p.runParser("5/*")
+p.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected "*/" or any character
@@ -182,7 +185,7 @@ val multiComment = token("/*") *> manyUntil(anyChar, token("*/").label("end of c
 Now we get a more informative error message of:
 
 ```
-p.runParser("5/*")
+p.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected any character or end of comment
@@ -196,7 +199,7 @@ Great! Now let's turn our attention back to expressions and not whitespace.
 Let's take a look at a very simple bad input and see how we can improve on it:
 
 ```
-p.runParser("d")
+p.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or digit
@@ -216,14 +219,14 @@ val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit
 Now we get, the following, nicer error message:
 
 ```
-p.runParser("d")
+p.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or number
   >d
   >^
 
-p.runParser("5x")
+p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", digit, or end of input
@@ -248,7 +251,7 @@ val number =
 This gives us, again, a much nicer message:
 
 ```
-p.runParser("5x")
+p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", end of input, or end of number
@@ -265,8 +268,7 @@ special here, when multiple labels are encountered with the same name, they will
 
 ```scala
 ...
-lazy val expr = precedence[Int](
-  atom,
+lazy val expr = precedence[Int](atom)(
   Ops(InfixL)("*".label("operator") #> (_ * _)),
   Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
 ...
@@ -275,14 +277,14 @@ lazy val expr = precedence[Int](
 Now we arrive at our final form:
 
 ```
-p.runParser("5x")
+p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected end of input, end of number, or operator
   >5x
   > ^
 
-p.runParser( 67 + )
+p.parse( 67 + )
 (line 1, column 7):
   unexpected end of input
   expected "(" or number
@@ -309,7 +311,7 @@ Joe. The take home from this is to try and avoid labelling `expr` with `.label("
 because that just ends up making something that is no longer useful or informative:
 
 ```
-p.runParser("")
+p.parse("")
 (line 1, column 1):
   unexpected end of input
   expected expression
@@ -330,6 +332,7 @@ import parsley.Parsley, Parsley._
 import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
+import parsley.errors.combinator._
 
 def token(str: String): Parsley[String] = attempt(string(str))
 
@@ -348,8 +351,7 @@ val number =
     )).label("number")
 
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](
-  atom,
+lazy val expr = precedence[Int](atom)(
   Ops(InfixL)("*".label("operator") #> (_ * _)),
   Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
 
@@ -372,9 +374,10 @@ cook up a string literal parser, supporting some (limited) escape sequences.
 
 ```scala
 import parsley.Parsley, Parsley.LazyParsley
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 import parsley.combinator.{many, between}
 import parsley.character._
+import parsley.errors.combinator._
 
 val escapeChar =
     choice('n' #> '\n', 't' #> '\t', '\"' #> '\"', '\\' #> '\\')
@@ -392,21 +395,21 @@ Let's start with something like this. If we run a couple of examples, we can see
 well and where it performs less well:
 
 ```
-stringLiteral.runParser("")
+stringLiteral.parse("")
 (line 1, column 1):
   unexpected end of input
   expected string
   >
   >^
 
-stringLiteral.runParser("\"")
+stringLiteral.parse("\"")
 (line 1, column 2):
   unexpected end of input
   expected end of string, escape character, or string character
   >"
   > ^
 
-stringLiteral.runParser("\"\\a")
+stringLiteral.parse("\"\\a")
 (line 1, column 3):
   unexpected "a"
   expected """, "\", "n", or "t"

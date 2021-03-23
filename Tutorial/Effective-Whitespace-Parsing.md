@@ -74,8 +74,7 @@ implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
 lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](
-  atom,
+lazy val expr = precedence[Int](atom)(
   Ops(InfixL)("*" #> (_ * _)),
   Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 ```
@@ -87,10 +86,10 @@ between the digits, but instead after the entire number has been read. Now that 
 we can try running it on some input and see what happens:
 
 ```scala
-expr.runParser("5 + \n6 /*hello!*/ * 7")
+expr.parse("5 + \n6 /*hello!*/ * 7")
 // returns Success(47)
 
-expr.runParser(" 5 * (\n2 + 3)")
+expr.parse(" 5 * (\n2 + 3)")
 // returns Failure(..), talking about unexpected space at line 1 column 1
 ```
 
@@ -101,7 +100,7 @@ unnecessarily checked in between tokens _twice_). But this means we have to be c
 read whitespace once at the very beginning of the parser. Using `skipWhitespace *> expr` as
 our parser we run is the final step we need to make it all work. If we use `expr` in another
 parser, however, we don't want to read the whitespace at the beginning in that case. It should
-**only** be at the very start of the parser (so when `runParser` is called).
+**only** be at the very start of the parser (so when `parse` is called).
 
 ## A Problem with Scope
 The eagle-eyed reader might have spotted that there is a distinction between the string literals we are using in the main parser and the `token`s we are using in the definitions of whitespace. Indeed, because we are using an implicit that consumes whitespace, it would be inappropriate to use it in the _definition_ of whitespace! If we were to pull in the `stringLift` implicit as we're used to, then Scala will report and ambiguous implicit and we'll be stuck. It's a _much_ better idea to limit the scope of these implicits, so we can be clear about which we mean where. To illustrate what I mean, let's restructure the code a little for the parser and ensure we don't run into any issues.
@@ -136,8 +135,7 @@ object expressions {
     import lexer.{number, topLevel}
 
     private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-    private lazy val expr = precedence[Int](
-        atom,
+    private lazy val expr = precedence[Int](atom)(
         Ops(InfixL)("*" #> (_ * _)),
         Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 

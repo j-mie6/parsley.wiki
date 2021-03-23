@@ -30,8 +30,7 @@ object expressions {
     import lexer.{number, topLevel}
 
     private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-    private lazy val expr = precedence[Int](
-        atom,
+    private lazy val expr = precedence[Int](atom)(
         Ops(InfixL)("*" #> (_ * _)),
         Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 
@@ -60,8 +59,7 @@ object expressions {
 
     private lazy val atom: Parsley[Expr] =
         "(" *> expr <* ")" <|> number.map(Num) <|> identifier.map(Var)
-    private lazy val expr = precedence[Expr](
-        atom,
+    private lazy val expr = precedence[Expr](atom)(
         Ops(Prefix)("negate" #> Neg),
         Ops(InfixL)("*" #> Mul),
         Ops(InfixL)("+" #> Add, "-" #> Sub))
@@ -73,16 +71,16 @@ object expressions {
 Now, we can assume that, since `identifier` comes from the lexer, this parser handles all the whitespace correctly. The question is, does it work?
 
 ```
-expressions.parser.runParser("x + y")
+expressions.parser.parse("x + y")
 => Success(Add(Var(x),Var(y)))
 
-expressions.parser.runParser("negate + z")
+expressions.parser.parse("negate + z")
 => Failure(..)
 
-expressions.parser.runParser("negate x + z")
+expressions.parser.parse("negate x + z")
 => Success(Add(Neg(Var(x)),Var(z)))
 
-expressions.parser.runParser("negatex + z")
+expressions.parser.parse("negatex + z")
 => Success(Add(Neg(Var(x)),Var(z)))
 ```
 
@@ -118,6 +116,8 @@ provides an error message that explains why the parser has failed. Here is our n
 identifier:
 
 ```scala
+import parsley.errors.combinator.ErrorMethods //for filterOut
+
 val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
     case v if keywords(v) => s"keyword $v may not be used as an identifier"
 }))
@@ -183,7 +183,7 @@ Now, when we use a string literal in our original parser, it will first check to
 a valid keyword or an operator and, if so, it can use our specialised combinators: neat! With this done, the output of our dodgy case from before is:
 
 ```
-expressions.parser.runParser("negatex + z")
+expressions.parser.parse("negatex + z")
 => Success(Add(Var(negatex),Var(z)))
 ```
 

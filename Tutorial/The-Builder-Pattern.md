@@ -29,7 +29,7 @@ Now let's see how this changes the parser:
 
 ```scala
 import parsley.combinator.sepEndBy1
-import parsley.implicits.Lift2
+import parsley.implicits.lift.Lift2
 
 object ast {
     sealed trait LetExpr
@@ -52,8 +52,7 @@ object expressions {
 
     private lazy val atom: Parsley[Expr] =
         "(" *> expr <* ")" <|> number.map(Num) <|> identifier.map(Var)
-    private lazy val expr = precedence[Expr](
-        atom,
+    private lazy val expr = precedence[Expr](atom)(
         Ops(Prefix)("negate" #> Neg),
         Ops(InfixL)("*" #> Mul),
         Ops(InfixL)("+" #> Add, "-" #> Sub))
@@ -149,8 +148,8 @@ Now, to get it properly compiling again, we'll need to lean on the `map` notatio
 help Scala's type inference figure out what we want.
 
 ```scala
-import parsley.implicits.Map2
-val binding: Parsley[Binding] = pos <**> (identifier, "=" *> letExpr).map(Binding(_, _) _)
+import parsley.implicits.zipped.Zipped2
+val binding: Parsley[Binding] = pos <**> (identifier, "=" *> letExpr).zipped(Binding(_, _) _)
 ```
 
 This _finally_ compiles and works as intended. The `Binding(_, _) _` is desugared as follows:
@@ -158,7 +157,7 @@ This _finally_ compiles and works as intended. The `Binding(_, _) _` is desugare
 isn't particularly intuitive, but it might help to recognise that the similar `Binding(_, _)(_)`
 is actually equivalent to `(x, y, z) => Binding(x, y)(z)`, which is not what we want. At this
 point though, we can see what a pain this would be if we put this into the parser in all the
-places, especially in a bigger parser, it's very noisy and the `.map` notation is (in my
+places, especially in a bigger parser, it's very noisy and the `.zipped` notation is (in my
 opinion) slightly harder to read than the `.lift` notation: it is, however, required to get Scala
 to correctly annotate the types of our anonymous function for us, which would otherwise make the
 size of the code even _worse_.
@@ -180,7 +179,7 @@ working within the `ast` object:
 ```scala
 object ast {
     import parsley.Parsley.pos
-    import parsley.implicts.Map2
+    import parsley.implicts.zipped.Zipped2
 
     trait NodeWithPosition {
         val pos: (Int, Int)
@@ -193,11 +192,11 @@ object ast {
     // New code here!
     object Let {
         def apply(bindings: =>Parsley[List[Binding]], x: =>Parsley[Expr]): Parsley[Let] =
-            pos <**> (bindings, x).map(Let(_, _) _)
+            pos <**> (bindings, x).zipped(Let(_, _) _)
     }
     object Binding {
         def apply(v: =>Parsley[String], x: =>Parsley[LetExpr]): Parsley[Binding] =
-            pos <**> (v, x).map(Binding(_, _) _)
+            pos <**> (v, x).zipped(Binding(_, _) _)
     }
 
     sealed trait Expr extends LetExpr
@@ -317,8 +316,7 @@ object expressions {
 
     private lazy val atom: Parsley[Expr] =
         "(" *> expr <* ")" <|> Num(number) <|> Var(identifier)
-    private lazy val expr = precedence[Expr](
-        atom,
+    private lazy val expr = precedence[Expr](atom)(
         Ops(Prefix)(Neg <# "negate"),
         Ops(InfixL)(Mul("*")),
         Ops(InfixL)(Add <# "+", Sub <# "-"))
@@ -372,7 +370,7 @@ object lexer {
 }
 
 object ast {
-    import parsley.implicits.Map2
+    import parsley.implicits.zipped.Zipped2
     trait NodeWithPosition {
         val pos: (Int, Int)
     }
@@ -397,11 +395,11 @@ object ast {
 
     object Let {
         def apply(bindings: =>Parsley[List[Binding]], x: =>Parsley[Expr]): Parsley[Let] =
-            pos <**> (bindings, x).map(Let(_, _) _)
+            pos <**> (bindings, x).zipped(Let(_, _) _)
     }
     object Binding {
         def apply(v: =>Parsley[String], x: =>Parsley[LetExpr]): Parsley[Binding] =
-            pos <**> (v, x).map(Binding(_, _) _)
+            pos <**> (v, x).zipped(Binding(_, _) _)
     }
 
     object Add extends ParserBuilder[(Expr, Expr) => Add] {
@@ -433,8 +431,7 @@ object expressions {
 
     private lazy val atom: Parsley[Expr] =
         "(" *> expr <* ")" <|> Num(number) <|> Var(identifier)
-    private lazy val expr = precedence[Expr](
-        atom,
+    private lazy val expr = precedence[Expr](atom)(
         Ops(Prefix)(Neg <# "negate"),
         Ops(InfixL)(Mul("*")),
         Ops(InfixL)(Add <# "+", Sub <# "-"))

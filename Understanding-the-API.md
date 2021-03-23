@@ -72,11 +72,11 @@ a parser. Let's take a concrete example:
 ```scala
 import parsley.Parsley.LazyParsley
 import parsley.character.char
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 
 val p/*: Parsley[Int]*/ = char('a') #> 7
 val q/*: Parsley[Int]*/ = 'a' #> 7
-println('c'.runParser("c"))
+println('c'.parse("c"))
 ```
 
 How is it possible that `#>` worked on `Char`? Well, the Scala compiler will elaborate this into
@@ -85,17 +85,17 @@ the following program:
 ```scala
 import parsley.Parsley.LazyParsley
 import parsley.character.char
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 
 val p = new LazyParsley(char('a'))(identity[Parsley[Char]]) #> 7
 val q = new LazyParsley('a')(charLift) #> 7
-println(charLift('c').runParser("c"))
+println(charLift('c').parse("c"))
 ```
 
 Fear not: Scala makes an effort not to construct implicit classes at runtime, so the
 `LazyParsley` class has little overhead. It's more like
 `LazyParsley.extension_#>(charLift('a'), 7)` in principal. This code works because both
-`parsley.implicits.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
+`parsley.implicits.character.charLift` and `parsley.Parsley.LazyParsley` were imported and thus in scope for
 implicit resolution. However, you may write your own implicit conversion from other types
 (or even for `Char`) to add additional functionality and tailor to your needs. You can also write
 your own method based combinators using your own implicit class similar to this one.

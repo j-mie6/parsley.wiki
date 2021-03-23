@@ -23,17 +23,18 @@ parse into an `Int`: behold, the magic of combinators!):
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.digit
-import parsley.implicits.{charLift, Map2}
+import parsley.implicits.character.charLift
+import parsley.implicits.zipped.Zipped2
 
 // Standard number parser
 val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 
 lazy val expr: Parsley[Int] =
-  (expr <* '+', term).map(_ + _) <\>
-  (expr <* '-', term).map(_ - _) <\>
+  (expr <* '+', term).zipped(_ + _) <\>
+  (expr <* '-', term).zipped(_ - _) <\>
   term
 lazy val term: Parsley[Int] =
-  (term <* '*', atom).map(_ * _) <|> atom
+  (term <* '*', atom).zipped(_ * _) <|> atom
 lazy val atom = '(' *> expr <* ')' <|> number
 ```
 
@@ -56,7 +57,7 @@ fixed using `chain.left1`:
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.digit
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 import parsley.expr.chain
 
 // Standard number parser
@@ -98,14 +99,13 @@ and Parsley is no exception. Let's see the same parser one last time and see wha
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.digit
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 import parsley.expr.{precedence, Ops, InfixL}
 
 val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 
 lazy val atom: Parsley[Int] = '(' *> expr <* ')' <|> number
-val expr = precedence[Int](
-  atom,
+val expr = precedence[Int](atom)(
   Ops(InfixL)('*' #> (_ * _)),
   Ops(InfixL)('+' #> (_ + _), '-' #> (_ - _)))
 ```
@@ -245,7 +245,7 @@ operator to combine levels with. Lets see how the expression parser changes:
 ```scala
 import parsley.Parsley, Parsley._
 import parsley.character.digit
-import parsley.implicits.charLift
+import parsley.implicits.character.charLift
 import parsley.expr.{precedence, Ops, InfixL}
 
 val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
