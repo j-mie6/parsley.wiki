@@ -197,7 +197,7 @@ guarantees about how the AST is structured, and for that we need a heterogenous 
 #### Subtyped ASTs with `SOps`
 In some circumstances, it might be desirable to change the type of the parsers at each layer of the
 precedence table. This allows for a more strongly-typed AST, for example. Compared to Haskell, this
-can be easily achieved in Scala using sub-typing.
+can be easily achieved in Scala using subtyping.
 
 For example, we can make an AST for our expressions like so:
 
@@ -214,7 +214,7 @@ case class Number(x: Int) extends Atom
 case class Parens(x: Expr) extends Atom
 ```
 
-The magic of sub-typing means that `Number(10)` is a valid value of type `Expr`. That being said,
+The magic of subtyping means that `Number(10)` is a valid value of type `Expr`. That being said,
 we have a guarantee that an `Expr` can only be found inside a `Mul` if it is wrapped in `Parens`:
 since `Expr` is not a subtype of `Term` or `Atom`, `Mul(Add(Number(6), Number(7)), Number(8))` does
 _not_ type-check!
@@ -333,8 +333,7 @@ associativity advertised by our ASTs constructors!
 
 So far we've seen how to generalise our expression parsers to work with heterogenous trees that rely
 on subtyping. However, there may be cases where the subtyping is undesirable, or otherwise not
-possible (for example, in Haskell) but we still want these strongly typed guarantees about the
-shape of the tree. In this case we would change the data-type as follows:
+possible (for example, if you want layers from `Int` to `Expr`) but we still want these strongly typed guarantees about the shape of the tree. In this case we would change the data-type as follows:
 
 ```scala
 sealed trait Expr
@@ -356,8 +355,10 @@ these constructors no longer match `(B, A) => B` with `A <: B`! This is where `G
 very similar to `SOps`, except it doesn't come with the constraint that `A` is a subtype of `B`.
 Instead, a `GOps` constructor requires you to provide a function of type `A => B` too! In our case,
 these will correspond to the `OfAtom` and `OfTerm` functions from above. Note that, if there are
-any implicit conversion available from `A` to `B`, `GOps` will happily use those. So, what does
-this look like in practice?
+any implicit conversion available from `A` to `B`, `GOps` will happily use those (this includes the
+implicit conversions called `A =:= A` and `A <:< B` for type equality and subtyping respectively:
+`GOps` can implement the behaviour of `Ops` and `SOps` via these conversions). So, what does this
+look like in practice?
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -386,7 +387,7 @@ lazy val expr: Parsley[Expr] = precedence(
   GOps[Term, Expr](InfixL)('+' #> Add, '-' #> Sub)(OfTerm))
 ```
 
-Not so different from the original using `SOps`, but if you can allow sub-typing in your AST, you
+Not so different from the original using `SOps`, but if you can allow subtyping in your AST, you
 can use the much less brittle `SOps` form. What makes it brittle? Well, notice that this time we've
 had to manually specify the types that each level deals with: this is because, without a subtyping
 constraint, Scala is reluctant to make `Mul` be of type `(Term, Atom) => Term`. Instead it makes it
