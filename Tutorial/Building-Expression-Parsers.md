@@ -128,9 +128,9 @@ To make the relationship very clear between what we had before and what we have 
 the transformation from recursive to `chains` follows these shape:
 
 ```scala
-self <**> (op <*> next) <|> next == chain.left1(next, op) // flipped op
-self <**> op <*> next <|> next == chain.left1(next, op) // normal op
-next <**> (op <*> self </> identity) == chain.right1(next, op) // no backtracking, op flipped
+self <**> (op <*> next) <|> next        == chain.left1(next, op)  // flipped op
+self <**> op <*> next <|> next          == chain.left1(next, op)  // normal op
+next <**> (op <*> self </> identity)    == chain.right1(next, op) // no backtracking, op flipped
 attempt(next <**> op <*> self) <|> next == chain.right1(next, op) // backtracking, normal op
 ```
 
@@ -393,7 +393,7 @@ constraint, Scala is reluctant to make `Mul` be of type `(Term, Atom) => Term`. 
 `(Term, Atom) => Mul` and complains that `OfAtom` hasn't got type `Atom => Mul`. Oops!
 
 By the way, you can actually intermingle `Ops`, `SOps`, _and_ `GOps` all in the same table, just as
-long as you are using `Levels`. Each of them are just builders for values of type `Ops[A, B]`. 
+long as you are using `Levels`. Each of them are just builders for values of type `Ops[A, B]`.
 
 ### Path-Dependent Typing and `Ops`/`SOps`/`GOps`
 To support the advertised behaviour that the type of an operator depends on the fixity it has,
