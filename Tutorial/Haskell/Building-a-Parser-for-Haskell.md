@@ -632,8 +632,16 @@ object parser {
 
 We do have to be careful here, there is some overlap between `<declaration>` and `<clause`>. This,
 unfortunately, unavoidable without _extensive_ work, but the overlap is just a single variable name,
-so it's fairly minor. the `parse` method is our hook to the outside world. I've written it "properly"
-here so that it is parametered by an instance of the `ErrorBuilder` typeclass. We could omit this,
+so it's fairly minor. That being said, really, the scope on that `attempt` is too big: once we've
+seen the `"::"`, we _know_ for sure that everything that follows (good or bad) is a type. At the
+moment, if something bad happens in the type, it can backtrack all the way out and try reading a
+clause instead. This isn't too much of a problem for us here, since the clause will also fail and
+the declaration's error message got further (and so takes precedence), but suppose the backtracking
+allowed the parser to succeed somehow (perhaps it was ```many(`<declaration>`)```) then the error
+will for sure be in the wrong place!
+
+The `parse` method is our hook to the outside world. I've written it "properly"
+here so that it is parameterised by an instance of the `ErrorBuilder` typeclass. We could omit this,
 but then we'd always have to run it with the `ErrorBuilder` in scope for whatever concrete `Err` we
 choose (in most cases, `String`). It's useful to do this in case your unit tests want to test for
 the correctness of error messages!
@@ -667,6 +675,5 @@ indeed any logic that pertains to validating a structure post-parse, can be perf
 the main parsing logic.
 
 -->
-### Fixing the Backtracking in `<expr-3>`
 
 ## Concluding Thoughts
