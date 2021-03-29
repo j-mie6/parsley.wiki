@@ -555,10 +555,9 @@ object parser {
     private lazy val `<pat>` = chain.right1(`<pat-paren>`, PatCons <# ":")
     private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
     private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
-    private lazy val `<pat-con>` =
-        (attempt("(" *> (ConsCon <# ":") <* ")")
-     <|> TupleCon("(" *> count1(",") <* ")")
-     <|> `<con-id>`)
+    private lazy val `<pat-con>` = (attempt("(" *> (ConsCon <# ":") <* ")")
+                                <|> TupleCon("(" *> count1(",") <* ")")
+                                <|> `<con-id>`)
 
     private lazy val `<guard>` = "|" *> `<expr>`
 
@@ -587,20 +586,28 @@ object parser {
                                   <|> ("[" *> ListTy(`<type>`) <* "]")
                                   <|> attempt(ParenTy("(" *> `<type>` <* ")"))
                                   <|> TupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
-    private val `<type-con>` = `<con-id>` <|> (ListConTy <# "[]") <|> attempt(FunConTy <# "(->)") <|> (TupleConTy("(" *> count1(",") <* ")"))
+    private val `<type-con>` = (`<con-id>`
+                            <|> (ListConTy <# "[]")
+                            <|> attempt("(" *> (FunConTy <# "->") <* ")")
+                            <|> attempt(TupleConTy("(" *> count1(",") <* ")")))
     ...
 }
 ```
 
 We can see another instead of `chain.right1` out in the wild here, as well as the other `reduceLeft`
 used for type application. Yet again, there is some ambiguity evidenced by the `attempt` here, and
-just like in the other instances, it's to do with parentheses. Finally we can move onto the top
-level parsers and start tackling the performance gotchas: this is the more challenging aspect of
-managing a parser of this size and complexity.
+just like in the other instances, it's to do with parentheses. The second `attempt` in `<type-con>` is
+interesting: it's not clear from the rule itself why it is there. In fact, it's there because we
+need to be able to backtrack out of `<type-con>` during `<type-atom>`; however, since the ambiguity
+only arises from the tuple constructor (the function constructor doesn't cause ambiguity in this case,
+because of the existing `attempt`), we don't need to enable backtracking on the _entire_ rule.
+Finally we can move onto the top level parsers and start tackling the performance gotchas: this is
+the more challenging aspect of managing a parser of this size and complexity.
 
 ### Declarations and Data
-Here is a nice easy finish. These last rules are really just book-keeping. I'm also going to introduce a way of running the parser directly without exposing the `<program>` parser (but this
-is moot if we wanted to test these parsers indivually instead).
+Here is a nice easy finish. These last rules are really just book-keeping. I'm also going to
+introduce a way of running the parser directly without exposing the `<program>` parser (but this
+is moot if we wanted to test these parsers individually instead).
 
 ```scala
 object parser {
