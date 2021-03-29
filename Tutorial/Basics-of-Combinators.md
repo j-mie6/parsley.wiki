@@ -486,10 +486,6 @@ also useful to make a specific sub-parser behave as if it were indivisible: thin
 keywords, which are all or nothing. The `token` combinator can be useful for this and is found
 in `parsley.character`.
 
-To make it a little nicer, there is the `<\>` combinator such that `p <\> q == attempt(p) <|> q`.
-The way you can remember this is that the input from the left slides down the bar to get to the
-right-hand side.
-
 ### Lookahead
 Usually, a good ordering of your alternatives is most of what you need to write a functioning parser
 for just about anything. However, every now and then it's convenient to look-ahead at what is to
@@ -626,7 +622,7 @@ val r6: Parsley[Unit] = optional(oneOf('h', 'c')) *> "at"
 val r7: Parsley[Unit] = some(oneOf('h', 'c')) *> "at"
 
 // regex h(i|ello|ey)( world)?(\!|\.)?
-val r8: Parsley[Unit] = 'h' *> ("i" <|> "ello" <\> "ey") *>
+val r8: Parsley[Unit] = 'h' *> ("i" <|> attempt("ello") <|> "ey") *>
                         optional(" world") *>
                         optional('!' <|> '.')
 ```
@@ -841,10 +837,10 @@ import parsley.implicits.zipped.Zipped2
 
 val or = (x: Boolean, y: Boolean) => x || y
 
-//      <expr>                ::=        <term>   '||' <expr>  | <term>
-lazy val expr: Parsley[Boolean] = or.lift(term <* "||", expr) <\> term
-//      <term>                ::= <not>   '&&' <term>              | <not>
-lazy val term: Parsley[Boolean] = (not <* "&&", term).zipped(_ && _) <\> not
+//      <expr>                ::=                <term>   '||' <expr>   | <term>
+lazy val expr: Parsley[Boolean] = attempt(or.lift(term <* "||", expr)) <|> term
+//      <term>                ::=         <not>   '&&' <term>                  | <not>
+lazy val term: Parsley[Boolean] = attempt((not <* "&&", term).zipped(_ && _)) <|> not
 //      <not>                ::= '!'   <not>         | <atom>
 lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
 // <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
@@ -871,7 +867,7 @@ The parser itself has a close resemblance to the original grammar just with the 
 processing of the result. Notice, of course, that because `expr`, `term` and `not` are
 self-recursive, they all need explicit type signatures, and have been marked as `lazy`. This also
 allows me to use `atom` before it's defined in the lazy `not`. However, as I mentioned before, this
-is not ideal because of the heavy backtracking implied by the use of `<\>`. The solution, as I've
+is not ideal because of the heavy backtracking implied by the use of `attempt`. The solution, as I've
 said, is to implement the second grammar. This is, as we'll see, a little tricker:
 
 ```scala

@@ -30,15 +30,15 @@ import parsley.implicits.zipped.Zipped2
 val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 
 lazy val expr: Parsley[Int] =
-  (expr <* '+', term).zipped(_ + _) <\>
-  (expr <* '-', term).zipped(_ - _) <\>
+  attempt((expr <* '+', term).zipped(_ + _)) <|>
+  attempt((expr <* '-', term).zipped(_ - _)) <|>
   term
 lazy val term: Parsley[Int] =
   (term <* '*', atom).zipped(_ * _) <|> atom
 lazy val atom = '(' *> expr <* ')' <|> number
 ```
 
-This parser has a few glaring issues: for a start, the `<\>` is causing excessive backtracking!
+This parser has a few glaring issues: for a start, the `attempt` is causing excessive backtracking!
 While there are ways to improve this, that's out of scope for this page. The real problem here is
 the _left-recursion_. Imagine you are evaluating this parser, first you look at `expr`, and then
 your first task is to evaluate `expr`! Even though this example _compiles_, it won't _run_ without

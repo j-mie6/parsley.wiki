@@ -20,7 +20,7 @@ lexing.
 
 <data>         ::= 'data' <con-id> <var-id>* '=' <constructors>
 <constructors> ::= <constructor> ['|' <constructors>]
-<constructor>  ::= <con-id> <type>*
+<constructor>  ::= <con-id> <type-atom>*
 
 <declaration> ::= <var-id> '::' <type>
 
