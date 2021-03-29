@@ -1,6 +1,3 @@
-**WARNING: This page hasn't been ported to Parsley 3.x yet!**
-
-
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
 deceptively simple looking language, but is actually a minefield of ambiguous parses and the
@@ -108,6 +105,8 @@ object lexer {
 
     val NEWLINE = void(lexer.lexeme(newline))
 
+    def atomic[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+
     object implicits {
         implicit def implicitLexeme(s: String): Parsley[Unit] = {
             if (haskell.keywords(s))       lexer.keyword(s)
@@ -137,7 +136,7 @@ object ast {
     case class HaskellProgram(lines: List[ProgramUnit])
     sealed trait ProgramUnit
     case class Data(id: ConId, tys: List[VarId], cons: List[Con]) extends ProgramUnit
-    case class Con(id: ConId, tys: List[Type])
+    case class Con(id: ConId, tys: List[TyAtom])
 
     case class Decl(id: VarId, ty: Type) extends ProgramUnit
 
@@ -157,7 +156,7 @@ object ast {
 
     sealed trait Type
     case class FunTy(argTy: Type_, resTy: Type) extends Type
-    sealed trait Type_
+    sealed trait Type_ extends Type
     case class TyApp(tyF: Type_, tyX: TyAtom) extends Type_
     sealed trait TyAtom extends Type_
     case object UnitTy extends TyAtom
@@ -183,9 +182,6 @@ object ast {
     // We could certainly compress this by factoring out the op!
     // Notice that these operators have Expr4 on both sides: this implies they are
     // not left _or_ right associative! x < y < z is not legal in Haskell
-    // In fact, if we used GOps in the parser and removed subtyping,
-    // this would prevent us from accidentally using the InfixL or InfixR abstractions
-    // (but here, Expr4 <: Expr3)
     case class Less(x: Expr4, y: Expr4) extends Expr3
     case class LessEqual(x: Expr4, y: Expr4) extends Expr3
     case class Greater(x: Expr4, y: Expr4) extends Expr3
@@ -241,7 +237,7 @@ know, for instance, the associativity of the operators purely based on their typ
 generalising, we can see that left-associative types are shaped like `(B, A) => B`, right
 associative ones as `(A, B) => B` and non-associative ones as `(A, A) => B`. This is a helpful
 guide for us, and in fact it will also ensure that we can't get the precedence table "wrong". A
-consequence, as we'll see later, is we will be forced to use `GOps` instead of `Ops` in the
+consequence, as we'll see later, is we will be forced to use `SOps` instead of `Ops` in the
 precedence tables.
 
 ### The Builders
@@ -268,6 +264,12 @@ Let's start with the builders that use the `ParserBuilder` abstraction. These ar
 object WeakApp extends ParserBuilder[(Expr, Expr1) => Expr] { val parser = pure(WeakApp(_, _)) }
 object Or extends ParserBuilder[(Expr2, Expr1) => Expr1] { val parser = pure(Or(_, _)) }
 object And extends ParserBuilder[(Expr3, Expr2) => Expr2] { val parser = pure(And(_, _)) }
+object Less extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Less(_, _)) }
+object LessEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(LessEqual(_, _)) }
+object Greater extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Greater(_, _)) }
+object GreaterEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(GreaterEqual(_, _)) }
+object Equal extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Equal(_, _)) }
+object NotEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(NotEqual(_, _)) }
 object Cons extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Cons(_, _)) }
 object Append extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Append(_, _)) }
 object Add extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Add(_, _)) }
@@ -277,14 +279,6 @@ object Mul extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Mu
 object Div extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Div(_, _)) }
 object Exp extends ParserBuilder[(Expr9, Expr8) => Expr8] { val parser = pure(Exp(_, _)) }
 object Comp extends ParserBuilder[(Expr10, Expr9) => Expr9] { val parser = pure(Comp(_, _)) }
-
-object ConPat extends ParserBuilder[(ConId, List[Pat]) => ConPat] { val parser = pure(ConPat(_, _) }
-object FunTy extends ParserBuilder[(Type_, Type) => FunTy] { val parser = pure(FunTy(_, _)) }
-
-case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
-case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
-case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
-case object UnitVal extends Term with ParserBuilder[Term] { val parser = pure(UnitVal) }
 ```
 
 There's, again, nothing much to see here:
@@ -295,34 +289,7 @@ There's, again, nothing much to see here:
 * The operators have to be careful to down-cast to their super-type: otherwise the precedence table
   will complain that we can't produce, say, `Or`s from just an `Expr2` on its own. `Expr2 <: Expr1`, not a subtype of `Or`!
 
-The next set are more interesting, because on first look you might have assumed they would be just
-like the previous operators.
-
-```scala
-import parsley.implicits.Map2
-object Less {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Less] = (x, y).map(Less(_, _))
-}
-object LessEqual {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[LessEqual] = (x, y).map(LessEqual(_, _))
-}
-object Greater {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Greater] = (x, y).map(Greater(_, _))
-}
-object GreaterEqual {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[GreaterEqual] = (x, y).map(GreaterEqual(_, _))
-}
-object Equal {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[Equal] = (x, y).map(Equal(_, _))
-}
-object NotEqual {
-    def apply(x: =>Parsley[Expr4], y: =>Parsley[Expr4]): Parsley[NotEqual] = (x, y).map(NotEqual(_, _))
-}
-```
-
-The reason we've chosen this style of builder is because the operators are not left or right
-associative. As such, they are _not_ going to be part of the precedence table we'll build in the
-main parser. The rest of the builders are straight forward, so I'll include them in a spoiler
+The rest of the builders are straight forward, so I'll include them in a spoiler
 below, since they are pretty mechanical, like those we've already seen. Again, we could omit the
 builders in this parser, since we aren't interested in position information: but it would be a
 pain to change later if we change our minds. Notably though, there are two AST nodes I'm _not_
@@ -339,84 +306,96 @@ latch on to.
 <p>
 
 ```scala
+case object NilCon extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(NilCon) }
+case object Wild extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(Wild) }
+case object ConsCon extends PatCon with ParserBuilder[PatCon] { val parser = pure(ConsCon) }
+case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
+case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
+case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
+case object UnitCon extends Term with PatNaked with ParserBuilder[Term with PatNaked] { val parser = pure(UnitCon) }
+object FunTy extends ParserBuilder[(Type_, Type) => Type] { val parser = pure(FunTy(_, _)) }
+
 object Lam {
-    def apply(args: =>Parsley[List[Pat]], body: =>Parsley[Expr]): Parsley[Lam] = (args, body).map(Lam(_, _))
+    def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
 }
 object Let {
-    def apply(binding: =>Parsley[Clause], in: =>Parsley[Expr]): Parsley[Let] = (binding, in).map(Let(_, _))
+    def apply(binding: Parsley[Clause], in: Parsley[Expr]): Parsley[Let] = (binding, in).zipped(Let(_, _))
 }
 object If {
-    def apply(cond: =>Parsley[Expr], thenExpr: =>Parsley[Expr], elseExpr: =>Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).map(If(_, _, _))
+    def apply(cond: Parsley[Expr], thenExpr: Parsley[Expr], elseExpr: Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).zipped(If(_, _, _))
 }
 object Case {
-    def apply(scrutinee: =>Parsley[Expr], cases: =>Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).map(Case(_, _))
+    def apply(scrutinee: Parsley[Expr], cases: Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).zipped(Case(_, _))
 }
 object Alt {
-    def apply(pat: =>Parsley[Pat], body: =>Parsley[Expr]): Parsley[Alt] = (pat, body).map(Alt(_, _))
+    def apply(pat: Parsley[Pat], body: Parsley[Expr]): Parsley[Alt] = (pat, body).zipped(Alt(_, _))
 }
 object ConId {
-    def apply(v: =>Parsley[String]): Parsley[ConId] = v.map(ConId(_))
+    def apply(v: Parsley[String]): Parsley[ConId] = v.map(ConId(_))
 }
 object VarId {
-    def apply(v: =>Parsley[String]): Parsley[VarId] = v.map(VarId(_))
+    def apply(v: Parsley[String]): Parsley[VarId] = v.map(VarId(_))
 }
-object TupleConVal {
-    def apply(arity: =>Parsley[Int]): Parsley[TupleConVal] = arity.map(TupleConVal(_))
+object TupleCon {
+    def apply(arity: Parsley[Int]): Parsley[TupleCon] = arity.map(TupleCon(_))
 }
 object ParensVal {
-    def apply(x: =>Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
+    def apply(x: Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
 }
 object TupleLit {
-    def apply(xs: =>Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
+    def apply(xs: Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
 }
 object ListLit {
-    def apply(xs: =>Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
+    def apply(xs: Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
 }
 object HsInt {
-    def apply(x: =>Parsley[Int]): Parsley[HsInt] = x.map(HsInt(_))
+    def apply(x: Parsley[Int]): Parsley[HsInt] = x.map(HsInt(_))
 }
 object HsString {
-    def apply(s: =>Parsley[String]): Parsley[HsString] = s.map(HsString(_))
+    def apply(s: Parsley[String]): Parsley[HsString] = s.map(HsString(_))
 }
 object HsChar {
-    def apply(c: =>Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
+    def apply(c: Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
 }
 object HsDouble {
-    def apply(x: =>Parsley[Double]): Parsley[HsDouble] = x.map(HsDouble(_))
+    def apply(x: Parsley[Double]): Parsley[HsDouble] = x.map(HsDouble(_))
 }
 object Data {
-    def apply(id: =>Parsley[ConId], tys: =>Parsley[List[VarId]], cons: =>Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).map(Data(_, _, _))
+    def apply(id: Parsley[ConId], tys: Parsley[List[VarId]], cons: Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).zipped(Data(_, _, _))
 }
 object Con {
-    def apply(id: =>Parsley[ConId], tys: =>Parsley[List[Type]]): Parsley[Con] = (id, tys).map(Con(_, _))
+    def apply(id: Parsley[ConId], tys: Parsley[List[TyAtom]]): Parsley[Con] = (id, tys).zipped(Con(_, _))
 }
 object Decl {
-    def apply(id: =>Parsley[VarId], ty: =>Parsley[Type]): Parsley[Decl] = (id, ty).map(Decl(_, _))
+    def apply(id: Parsley[VarId], ty: Parsley[Type]): Parsley[Decl] = (id, ty).zipped(Decl(_, _))
 }
 object Clause {
-    def apply(id: =>Parsley[VarId], pats: =>Parsley[List[Pat]], guard: =>Parsley[Option[Expr]], rhs: =>Parsley[Expr]): Parsley[Clause] =
-        (id, pats, guard, rhs).map(Clause(_, _, _, _))
+    def apply(id: Parsley[VarId], pats: Parsley[List[Pat]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[Clause] = (id, pats, guard, rhs).zipped(Clause(_, _, _, _))
 }
-object TuplePat {
-    def apply(elems: =>Parsley[List[Pat]]): Parsley[TuplePat] = elems.map(TuplePat(_))
+object PatCons extends ParserBuilder[(PatParen, Pat) => Pat] { val parser = pure(PatCons(_, _)) }
+object PatApp {
+    def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatApp] = (con, args).zipped(PatApp(_, _))
 }
-object ConsPat {
-    def apply(x: =>Parsley[Pat], xs: =>Parsley[ListPat]): Parsley[ConsPat] = (x, xs).map(ConsPat(_, _))
+object NestedPat extends PatNaked {
+    def apply(pat: Parsley[Pat]): Parsley[NestedPat] = pat.map(NestedPat(_))
 }
-object ListLitPat {
-    def apply(xs: =>Parsley[List[Pat]]): Parsley[ListLitPat] = xs.map(ListLitPat(_))
+object PatTuple extends PatNaked {
+    def apply(xs: Parsley[List[Pat]]): Parsley[PatTuple] = xs.map(PatTuple(_))
+}
+object PatList extends PatNaked {
+    def apply(xs: Parsley[List[Pat]]): Parsley[PatList] = xs.map(PatList(_))
 }
 object TupleConTy {
-    def apply(arity: =>Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
+    def apply(arity: Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
 }
 object ParenTy {
-    def apply(ty: =>Parsley[Type]): Parsley[ParenTy] = ty.map(ParenTy(_))
+    def apply(ty: Parsley[Type]): Parsley[ParenTy] = ty.map(ParenTy(_))
 }
 object TupleTy {
-    def apply(tys: =>Parsley[List[Type]]): Parsley[TupleTy] = tys.map(TupleTy(_))
+    def apply(tys: Parsley[List[Type]]): Parsley[TupleTy] = tys.map(TupleTy(_))
 }
 object ListTy {
-    def apply(ty: =>Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
+    def apply(ty: Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
 }
 ```
 
@@ -448,101 +427,81 @@ object parser {
     import ast._
     import parsley.combinator.{sepBy, sepBy1}
 
-    def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
+    private def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
+
+    private val `<literal>` = attempt(HsDouble(FLOAT)) <|> HsInt(INTEGER) <|> HsString(STRING) <|> HsChar(CHAR)
+    private val `<var-id>` = VarId(VAR_ID)
+    private val `<con-id>` = ConId(CON_ID)
 
     private val `<expr>`: Parsley[Expr] = ???
 
-    private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitVal <# "()")
-                        <\> TupleConVal("(" *> count1(",") <* ")")
-                        <\> ParensVal("(" *> `<expr>` <* ")")
+    private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                        <|> attempt(TupleCon("(" *> count1(",") <* ")"))
+                        <|> attempt(ParensVal("(" *> `<expr>` <* ")"))
                         <|> TupleLit("(" *> sepBy1(`<expr>`, ",") <* ")")
                         <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
                         <|> `<literal>`)
-    private val `<literal>` = HsDouble(FLOAT) <\> HsInt(INTEGER) <|> HsString(STRING) <|> HsChar(CHAR)
-
-    private val `<var-id>` = VarId(VAR_ID)
-    private val `<con-id>` = ConId(CON_ID)
 }
 
 ```
 
-Here, I've followed the structure of the grammar quite closely. I'm making use of the `sepBy` and
-`sepBy1` combinators to handle the comma separated values and parse them into a list. Notice that
-there are three instances of backtracking _alone_ in this parser. Tuple constructions (like
-`(,,,)`), parenthesised values, and tuple literals all share the `(` token. That being said, so
-does `()`, but there it's been treated as a single atomic token by our `implicitLexeme`, so no
-backtracking required at the branching level. As I said, this could get expensive, so we will
-re-visit it later. The same crops up with `FLOAT` and `INTEGER`, which may also overlap with each
-other: again, we will re-visit this later and use the `FLOAT_OR_INT` token instead. To deal with
-the number of `,` representing the arity of a tuple constructor operator, I've also drafted up a
-`count1` combinator, which will parse its given parser one or more times, counting the number of
-successes. You'll also notice that, in Scala, anything goes between backticks! For this parser,
-I'll go with this notation to make it match a little more closely with the grammar itself (and for
-variety): it's up to you whether or not you like this notation. One thing that's nice about it is
-that it clearly distinguishes between our combinators and the grammar rules themselves.
+Here, I've followed the structure of the grammar quite closely. I'm even making sure to follow the
+same order that the grammar uses: this means that I use `lazy val` for any parser which forward
+references another grammar rule (this is why I didn't need the laziness in the builders). I'm making
+use of the `sepBy` and `sepBy1` combinators to handle the comma separated values and parse them into
+a list. Notice that there are three instances of backtracking _alone_ in this parser. Tuple
+constructions (like `(,,,)`), parenthesised values, and tuple literals all share the `(` token. That
+being said, so does `()`, but there it's been treated as a single atomic token by our
+`implicitLexeme`, so no backtracking required at the branching level. As I said, this could get
+expensive, so we will re-visit it later. The same crops up with `FLOAT` and `INTEGER`, which may
+also overlap with each other: again, we will re-visit this later and use the `FLOAT_OR_INT` token
+instead. To deal with the number of `,` representing the arity of a tuple constructor operator, I've
+also drafted up a `count1` combinator, which will parse its given parser one or more times, counting
+the number of successes. You'll also notice that, in Scala, anything goes between backticks! For
+this parser, I'll go with this notation to make it match a little more closely with the grammar
+itself (and for variety): it's up to you whether or not you like this notation. One thing that's
+nice about it is that it clearly distinguishes between our combinators and the grammar rules
+themselves.
 
 ### Expressions
 Next we'll tackle up to `<expr>`. By now, we should know that the correct tool to reach for is
-`precedence`. But, as I alluded to in the builders, it isn't as simple as making one big precedence table (that is, until Parsley 3). We have to account for the fact that the grammar-rule
-`<expr-3>` contains non-associative operators. This means that we'll have two precedence tables: one of them anchored at `<expr>` down to `<expr-3>`, and the second from `<expr-4>` down to `<expr-10>`. While `<expr-10>` can be considered to have operators in it, they too do not fit with any associativity in Haskell. Without further ado, let's get going:
+`precedence`. While `<expr-10>` can be considered to have operators in it, they too do not fit with
+any associativity in Haskell so I will split them out for digestibility. Without further ado, let's get going:
 
 ```scala
 object parser {
-    import parsley.expr.{precedence, GOps, InfixL, InfixR, Prefix, Levels}
+    import parsley.expr.{precedence, SOps, InfixL, InfixR, NonAssoc, Prefix, Atoms}
     ...
 
-    // remember precedence works inside out! Tightest first
     private lazy val `<expr>`: Parsley[Expr] =
-        precedence(`<expr-3>`,
-                   GOps(InfixR)(And <# "&&") +:
-                   GOps(InfixR)(Or <# "||") +:
-                   GOps(InfixL)(WeakApp <# "$") +:
-                   Levels.empty[Expr])
-    private lazy val `<expr-3>` = (Less(`<expr-4>` <* "<", `<expr-4>`)
-                               <\> LessEqual(`<expr-4>` <* "<=", `<expr-4>`)
-                               <\> Greater(`<expr-4>` <* ">", `<expr-4>`)
-                               <\> GreaterEqual(`<expr-4>` <* ">=", `<expr-4>`)
-                               <\> Equal(`<expr-4>` <* "==", `<expr-4>`)
-                               <\> NotEqual(`<expr-4>` <* "/=", `<expr-4>`)
-                               <\> `<expr-4>`)
-    private val `<expr-4>` =
-        precedence(`<expr-10>`,
-                   GOps(InfixR)(Comp <# ".") +:
-                   GOps(InfixR)(Exp <# "^") +:
-                   GOps(InfixL)(Mul <# "*", Div <# "/") +:
-                   GOps[Expr7, Expr6](Prefix)(Negate <# "-") +:
-                   GOps(InfixL)(Add <# "+", Sub <# "-") +:
-                   GOps(InfixR)(Cons <# ":", Append <# "++") +:
-                   Levels.empty[Expr4])
+        precedence(SOps(InfixL)(WeakApp   <# "$") +:
+                   SOps(InfixR)(Or        <# "||") +:
+                   SOps(InfixR)(And       <# "&&") +:
+                   SOps(NonAssoc)(Less    <# "<",  LessEqual    <# "<=",
+                                  Greater <# ">",  GreaterEqual <# ">=",
+                                  Equal   <# "==", NotEqual     <# "/=") +:
+                   SOps(InfixR)(Cons      <# ":",  Append       <# "++") +:
+                   SOps(InfixL)(Add       <# "+",  Sub          <# "-") +:
+                   SOps(Prefix)(Negate    <# "-") +:
+                   SOps(InfixL)(Mul       <# "*",  Div          <# "/") +:
+                   SOps(InfixR)(Exp       <# "^") +:
+                   SOps(InfixR)(Comp      <# ".") +:
+                   `<expr-10>`) // <expr-10> is going to be our Atoms!
 ```
 
 Here we can see a whole bunch of interesting things! Firstly, up to this point we've been used to
-seeing `Ops` in our precedence, where here we are using `GOps` and the `Levels` list. This is
+seeing `Ops` in our precedence, where here we are using `SOps` and the `Levels` list. This is
 important, because our AST is far more strongly typed. If we made each layer of the tree the same
 `(Expr, Expr) => Expr` shape, then we could use `Ops` as we've been used to in other pages.
 However, sine I opted to make a more strongly typed tree using subtyping, we have to use the more
-complex and general `GOps` precedence architecture. This has some really nice consequences:
+complex and general `SOps` precedence architecture. This has some really nice consequences:
 
-1) if, say, I removed `GOps(InfixR)(Exp <# "^")` from the list, it would no longer compile
-2) if, say, I accidentally said `GOps(InfixL)(Exp <# "^")`, then it would no longer compile
+1) if, say, I removed `SOps(InfixR)(Exp <# "^")` from the list, it would no longer compile
+2) if, say, I accidentally said `SOps(InfixL)(Exp <# "^")`, then it would no longer compile
 3) if, say, I reordered the lines in the list, then it would no longer compile
-4) by using subtyping, we don't need to provide any explicit wrapper constructors, Scala will
-   automatically deduce that _upcasting_ is all that needs to be done. In other words, Scala can
-   find an answer for an implicit of type `A => B` whenever `A <: B`.
+4) by using subtyping, we don't need to provide any explicit wrapper constructors
 
-You'll no doubt notice that the `Negate` part of the precedence table has been given a specific
-type ascription of `Expr7` to `Expr6`. This is because `Prefix.GOp[A, B] = B => B`, so the
-compiler is unaware of what the `A` should be: in this case the next layer down `Expr7`. This is,
-again, ok, because `Expr7 <: Expr6`, so Scala can convert any `Expr7`s into an `Expr6` so that it
-fits in the `Negate` operator. Future versions of Parsley may introduce an `SOps[A, B >: A]` (for
-`Subtyped-Ops`) that will remove the need for this, serving as a slightly more specific `GOps`
-form.
-
-One wart here is the _massive_ amount of backtracking needed to deal with `<expr-3>`. If there are
-no operators at all, then it takes ***six*** passes over the `<expr-4>` before it finally returns.
-This is completely unacceptable, and we will revisit it later: this is going to require a change
-to the builders as well as the parser itself. Next up is the remaining three rules: `<expr-10>`,
-`<alt>`, and `<func-app>`.
+Next up is the remaining three rules: `<expr-10>`, `<alt>`, and `<func-app>`.
 
 ```scala
 object parser {
@@ -551,71 +510,126 @@ object parser {
     private val `<pattern>`: Parsley[Pattern] = ???
     ...
 
-    private val `<expr-10>` = (Lam("\\" *> some(`<pattern>`), "->" *> `<expr>`)
-                           <|> Let("let" *> `<clause>`, "in" *> `<expr>`)
-                           <|> If("if" *> `<expr>`, "then" *> `<expr>`, "else" *> `<expr>`)
-                           <|> Case("case" *> `<expr>`, "of" *> "{" *> sepBy1(`<alt>`, ";" <|> NEWLINE) <* "}")
-                           <|> `<func-app>`)
-    private val `<alt>` = Alt(`<pattern>`, "->" *> `<expr>`)
-    private val `<func-app>` = `<term>`.reduceLeft(StrongApp)
+    private lazy val `<expr-10>` = Atoms(
+        Lam("\\" *> some(`<pat-naked>`), "->" *> `<expr>`),
+        Let("let" *> `<clause>`, "in" *> `<expr>`),
+        If("if" *> `<expr>`, "then" *> `<expr>`, "else" *> `<expr>`),
+        Case("case" *> `<expr>`, "of" *> "{" *> sepBy1(`<alt>`, (";" <|> NEWLINE) <* skipMany(NEWLINE)) <* "}"),
+        `<func-app>`)
+    private val `<alt>` = Alt(`<pat>`, "->" *> `<expr>`)
+    private lazy val `<func-app>` = `<term>`.reduceLeft(StrongApp)
 
     ...
 }
 ```
 
-This section of the parser is much more straightforward: we are using the regular shape of the grammar in conjunction with our builders. Notice here we are explicitly making use of `NEWLINE`, so that we can make multi-line `case` statements. This is ok because we have explicit curly braces to delimit the start and end of the `case`. Note here that the `"\\"` is just parsing a `\`, but the backslash much be escaped to fit within the Scala string! The `<func-app>` rule is interesting, because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp)```, but is more efficient, not having to have to construct an intermediate list. It's always a good idea to
+This section of the parser is much more straightforward: we are using the regular shape of the
+grammar in conjunction with our builders. Notice here we are explicitly making use of `NEWLINE`, so
+that we can make multi-line `case` statements. This is ok because we have explicit curly braces to
+delimit the start and end of the `case`. Note here that the `"\\"` is just parsing a `\`, but the
+backslash much be escaped to fit within the Scala string! The `<func-app>` rule is interesting,
+because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp)```, but is more efficient,
+not having to have to construct an intermediate list. It's always a good idea to check out Parsley's
+API to see if you can find any hidden gems like this one!
 
- Now we have tackled everything from `<expr>` down, we are now in a position to deal with `<clause>` and its sub grammars.
+ Now we have tackled everything from `<expr>` down, we are now in a position to deal with `<clause>`
+ and its sub grammars.
 
 ### Clauses
-These set of parsers are similar to what we saw with `<term>`. There are going to be elements of ambiguity in the grammar that need to be resolved with `attempt`, specifically those involving parentheses. But other than that there isn't anything really new here.
+These set of parsers are similar to what we saw with `<term>`. There are going to be elements of
+ambiguity in the grammar that need to be resolved with `attempt`, specifically those involving
+parentheses. But other than that there isn't anything really new here.
 
 ```scala
 object parser {
+    import parsley.combinator.{many, option}
     ...
 
-    private val `<clause>`: Parsley[Nothing] = ???
-    private val `<pattern>`: Parsley[Nothing] = ???
-    private val `<pat-tuple>`: Parsley[Nothing] = ???
-    private val `<pat-list>`: Parsley[Nothing] = ???
-    private val `<guard>` =
+    private lazy val `<clause>` =
+        Clause(`<var-id>`, many(`<pat-naked>`), option(`<guard>`), "=" *> `<expr>`)
+    private lazy val `<pat-naked>`: Parsley[PatNaked] =
+        (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> attempt(NestedPat("(" *> `<pat>` <* ")"))
+     <|> PatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+    private lazy val `<pat>` = chain.right1(`<pat-paren>`, PatCons <# ":")
+    private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
+    private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+    private lazy val `<pat-con>` =
+        (attempt("(" *> (ConsCon <# ":") <* ")")
+     <|> TupleCon("(" *> count1(",") <* ")")
+     <|> `<con-id>`)
+
+    private lazy val `<guard>` = "|" *> `<expr>`
 
     ...
 }
 ```
+
+Like I said, nothing too interesting here. Notice, however, that for `<pat>` I have used a
+`chain.right1`: we've been used to using `precedence`, but in cases like these the `chain`s are just
+so much more simple. Don't be afraid to make use of them! There are plenty `attempt`s here that we
+will come back and eliminate later on!
 
 ### Types
+Again, here we can just see more examples of the same concepts we've already been working with.
+There is a sense in which we've really reached the limit of stuff we need for our practical common
+cases: there isn't much more to say until we try and deal with much more complex grammatical
+features.
 
 ```scala
 object parser {
     ...
 
-    private val `<type>`: Parsley[Nothing] = ???
-    private val `<type-app>`: Parsley[Nothing] = ???
-    private val `<type-atom>`: Parsley[Nothing] = ???
-    private val `<type-con>`: Parsley[Nothing] = ???
-
+    private lazy val `<type>`: Parsley[Type] = chain.right1(`<type-app>`, FunTy <# "->")
+    private lazy val `<type-app>` = `<type-atom>`.reduceLeft(TyApp)
+    private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
+                                  <|> ("[" *> ListTy(`<type>`) <* "]")
+                                  <|> attempt(ParenTy("(" *> `<type>` <* ")"))
+                                  <|> TupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+    private val `<type-con>` = `<con-id>` <|> (ListConTy <# "[]") <|> attempt(FunConTy <# "(->)") <|> (TupleConTy("(" *> count1(",") <* ")"))
     ...
 }
 ```
+
+We can see another instead of `chain.right1` out in the wild here, as well as the other `reduceLeft`
+used for type application. Yet again, there is some ambiguity evidenced by the `attempt` here, and
+just like in the other instances, it's to do with parentheses. Finally we can move onto the top
+level parsers and start tackling the performance gotchas: this is the more challenging aspect of
+managing a parser of this size and complexity.
 
 ### Declarations and Data
+Here is a nice easy finish. These last rules are really just book-keeping. I'm also going to introduce a way of running the parser directly without exposing the `<program>` parser (but this
+is moot if we wanted to test these parsers indivually instead).
 
 ```scala
 object parser {
+    import parsley.errors.ErrorBuilder
+    import parsley.Result
     ...
 
-    val `<program>`: Parsley[Nothing] = ???
+    def parse[Err: ErrorBuilder](input: String): Result[Err, List[ProgramUnit]] =
+        `<program>`.parse(input)
 
-    private val `<data>`: Parsley[Nothing] = ???
-    private val `<constructors>`: Parsley[Nothing] = ???
-    private val `<constructor>`: Parsley[Nothing] = ???
+    private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> attempt(`<declaration>`) <|> `<clause>`, skipSome(NEWLINE)))
 
-    private val `<declaration>`: Parsley[Nothing] = ???
+    private lazy val `<data>` = Data("data" *> `<con-id>`, many(`<var-id>`), "=" *> `<constructors>`)
+    private lazy val `<constructors>` = sepBy1(`<constructor>`, "|")
+    private lazy val `<constructor>` = Con(`<con-id>`, many(`<type-atom>`))
+
+    private lazy val `<declaration>` = Decl(`<var-id>`, "::" *> `<type>`)
 
     ...
 }
 ```
+
+We do have to be careful here, there is some overlap between `<declaration>` and `<clause`>. This,
+unfortunately, unavoidable without _extensive_ work, but the overlap is just a single variable name,
+so it's fairly minor. the `parse` method is our hook to the outside world. I've written it "properly"
+here so that it is parametered by an instance of the `ErrorBuilder` typeclass. We could omit this,
+but then we'd always have to run it with the `ErrorBuilder` in scope for whatever concrete `Err` we
+choose (in most cases, `String`). It's useful to do this in case your unit tests want to test for
+the correctness of error messages!
 
 ## Optimising the Parser
 ### Fixing the Backtracking with Tuples
