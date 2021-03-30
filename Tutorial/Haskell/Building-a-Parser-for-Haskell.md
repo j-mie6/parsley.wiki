@@ -36,7 +36,7 @@ lexing.
 <type>      ::= <type-app> ['->' <type>]
 <type-app>  ::= <type-atom>+
 <type-atom> ::= <type-con> | <var-id> | '()'  | '[' <type> ']' | '(' <type> (',' <type> ')')+ | '(' <type> ')'
-<type-con>  ::= <con-id> | '[]' | '(->)' | '(' ','+ ')'
+<type-con>  ::= <con-id> | '[]' | '(' '->' ')' | '(' ','+ ')'
 
 <expr>    ::= [<expr> '$'] <expr-1>
 <expr-1>  ::= <expr-2> ['||' <expr-1>]
@@ -74,7 +74,9 @@ object lexer {
     import parsley.token.{Lexer, Predicate, LanguageDef}
     import parsley.character.{alphaNum, upper, lower, newline}
     import parsley.combinator.{many, option}
-    import parsley.implicits.{stringLift, charLift, Map3}
+    import parsley.implicits.character.{stringLift, charLift}
+    import parsley.implicits.zipped.Zipped3
+
     private val haskell = LanguageDef.plain.copy(
         commentStart = "/*",
         commentEnd = "*/",
@@ -90,8 +92,8 @@ object lexer {
     private val lexer = new Lexer(haskell)
 
     private val identifierTail = many(alphaNum <|> '_')
-    private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).map {
-        case (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
+    private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).zipped {
+        (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
     }
     val CON_ID = idMaker(upper)
     val VAR_ID = idMaker(lower).filterOut {
@@ -286,7 +288,7 @@ There's, again, nothing much to see here:
 * The case objects at the end now also extend the `ParserBuilder` for their supertype
 * Since none of these classes have position tracking, the parsers are just `pure`. This does
   not impact performance
-* The operators have to be careful to down-cast to their super-type: otherwise the precedence table
+* The operators have to be careful to upcast to their super-type: otherwise the precedence table
   will complain that we can't produce, say, `Or`s from just an `Expr2` on its own. `Expr2 <: Expr1`, not a subtype of `Or`!
 
 The rest of the builders are straight forward, so I'll include them in a spoiler
@@ -465,7 +467,7 @@ themselves.
 
 ### Expressions
 Next we'll tackle up to `<expr>`. By now, we should know that the correct tool to reach for is
-`precedence`. While `<expr-10>` can be considered to have operators in it, they too do not fit with
+`precedence`. While `<expr-10>` can be considered to have operators in it, they do not fit with
 any associativity in Haskell so I will split them out for digestibility. Without further ado, let's get going:
 
 ```scala
@@ -528,7 +530,7 @@ grammar in conjunction with our builders. Notice here we are explicitly making u
 that we can make multi-line `case` statements. This is ok because we have explicit curly braces to
 delimit the start and end of the `case`. Note here that the `"\\"` is just parsing a `\`, but the
 backslash much be escaped to fit within the Scala string! The `<func-app>` rule is interesting,
-because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp)```, but is more efficient,
+because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp))```, but is more efficient,
 not having to have to construct an intermediate list. It's always a good idea to check out Parsley's
 API to see if you can find any hidden gems like this one!
 
@@ -567,7 +569,7 @@ object parser {
 
 Like I said, nothing too interesting here. Notice, however, that for `<pat>` I have used a
 `chain.right1`: we've been used to using `precedence`, but in cases like these the `chain`s are just
-so much more simple. Don't be afraid to make use of them! There are plenty `attempt`s here that we
+so much more simple. Don't be afraid to make use of them! There are plenty of  `attempt`s here that we
 will come back and eliminate later on: notably, the `attempt` in `<pat-paren>` is used to guard
 against a `<pat-con>` being parsed without any `<pat-naked>` - this needs to be parsed again in
 `<pat-naked>` itself.
@@ -596,7 +598,7 @@ object parser {
 }
 ```
 
-We can see another instead of `chain.right1` out in the wild here, as well as the other `reduceLeft`
+We can see another instance of `chain.right1` out in the wild here, as well as the other `reduceLeft`
 used for type application. Yet again, there is some ambiguity evidenced by the `attempt` here, and
 just like in the other instances, it's to do with parentheses. The second `attempt` in `<type-con>` is
 interesting: it's not clear from the rule itself why it is there. In fact, it's there because we
@@ -632,9 +634,9 @@ object parser {
 }
 ```
 
-We do have to be careful here, there is some overlap between `<declaration>` and `<clause`>. This,
-unfortunately, unavoidable without _extensive_ work, but the overlap is just a single variable name,
-so it's fairly minor. That being said, really, the scope on that `attempt` is too big: once we've
+We do have to be careful here, there is some overlap between `<declaration>` and `<clause>`. This,
+unfortunately, is unavoidable without more involved work, but the overlap is just a single variable
+name, so it's fairly minor. That being said, really, the scope on that `attempt` is too big: once we've
 seen the `"::"`, we _know_ for sure that everything that follows (good or bad) is a type. At the
 moment, if something bad happens in the type, it can backtrack all the way out and try reading a
 clause instead. This isn't too much of a problem for us here, since the clause will also fail and
@@ -997,7 +999,7 @@ private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(",")
 ```
 
 Nice, another `attempt` down! Now, what about the `attempt` in `<pat-paren>`? Well, it turns out
-that, by eliminating the first `attempt`, we've stop ourselves from being able to deal with this one!
+that, by eliminating the first `attempt`, we've stopped ourselves from being able to deal with this one!
 The reason is that we've cannibalised the common `<pat-con>` structure into our factored parentheses
 in `<pat-naked>`: oops! This `attempt` is actually worse than the other one, since it can backtrack
 out of an entire `<pat-con>` as opposed to just a single `(`. So, could we undo what we've just done
@@ -1222,9 +1224,9 @@ object DeclOrClause {
 }
 ```
 
-Much more straightforward, with no effect on any other builder! This is work considering if you do
+Much more straightforward, with no effect on any other builder! This is worth considering if you do
 find yourself in this sort of position (no pun intended). That being said, in our case we have opted
-not to track position information in the parser, so I'm going to do with the `<**>` based version,
+not to track position information in the parser, so I'm going to go with the `<**>` based version,
 which is slightly cleaner and a _tiny_ bit more efficient. Regardless of which method we pick, however,
 that pesky `attempt` is gone! That leaves us in a final state with a _single_ `attempt` which has a
 maximum backtrack of one character. In other words, this parser runs in linear-time. Excellent!
