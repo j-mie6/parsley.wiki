@@ -585,7 +585,7 @@ object parser {
     private lazy val `<type>`: Parsley[Type] = chain.right1(`<type-app>`, FunTy <# "->")
     private lazy val `<type-app>` = `<type-atom>`.reduceLeft(TyApp)
     private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
-                                  <|> ("[" *> ListTy(`<type>`) <* "]")
+                                  <|> ListTy("[" *> `<type>` <* "]")
                                   <|> attempt(ParenTy("(" *> `<type>` <* ")"))
                                   <|> TupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
     private val `<type-con>` = (`<con-id>`
@@ -727,7 +727,7 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
 This has immediately eliminated three of the `attempt`s, but one persists inside `<term>`: this is
 because `ParensVal` and `TupleLit` both share an `<expr>`. This is a bit trickier to eliminate, but
 let's move on to tackling these. Note that the other `attempt` in `<type-con>` is due to a conflict
-in the wider grammar, we can look at that in part 3.
+in the wider grammar, we can look at that in part 4.
 
 #### Part 2: `<pat-naked>`, `<type-atom>`, and `<term>` (again)
 The next three grammar rules contain similar patterns to the last three, but solving the backtracking
@@ -741,7 +741,7 @@ private lazy val `<pat-naked>`: Parsley[PatNaked] =
  <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
 
 private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
-                              <|> ("[" *> ListTy(`<type>`) <* "]")
+                              <|> ListTy("[" *> `<type>` <* "]")
                               <|> attempt(ParenTy("(" *> `<type>` <* ")"))
                               <|> TupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
 
@@ -763,7 +763,7 @@ private lazy val `<pat-naked>`: Parsley[PatNaked] =
  <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
 
 private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
-                              <|> ("[" *> ListTy(`<type>`) <* "]")
+                              <|> ListTy("[" *> `<type>` <* "]")
                               <|> ("(" *> (attempt(ParenTy(`<type>`))
                                        <|> TupleTy(sepBy1(`<type>`, ","))) <* ")"))
 
@@ -777,34 +777,349 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
 
 Hopefully you can see that all three rules are similar to eachother: they all have an `attempt`
 _inside_ the factored parentheses. The problem is that they use different builders and the `sepBy1`
-does not allow for easy factoring.
-
-<!--
+does not allow for easy factoring. That being said, we could deal with this by creating... a new
+builder! Let's take a look at them:
 
 ```scala
-object ast {
-    ...
-    /*
-    object ParensVal {
-        def apply(x: =>Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
+object NestedPatOrPatTuple {
+    def apply(ps: Parsley[List[Pat]]): Parsley[PatNaked] = ps.map {
+        case List(p) => NestedPat(p)
+        case ps => PatTuple(ps)
     }
-    object TupleLit {
-        def apply(xs: =>Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
-    }*/
-    object TupleOrParens {
-        def apply(xs: =>Parsley[List[Expr]]): Parsley[Term] = xs.map {
-            case List(x) => ParensVal(x)
-            case xs => TupleLit(xs)
-        }
+}
+
+object ParenTyOrTupleTy {
+    def apply(tys: Parsley[List[Type]]): Parsley[TyAtom] = tys.map {
+        case List(ty) => ParenTy(ty)
+        case tys => TupleTy(tys)
+    }
+}
+
+object TupleLitOrParensVal {
+    def apply(xs: Parsley[List[Expr]]): Parsley[Term] = xs.map {
+        case List(x) => ParensVal(x)
+        case xs => TupleLit(xs)
     }
 }
 ```
 
-Now, using this new builder, we can handle both cases together and not have to worry about it.
-This is another advantage of using the builders: the logic needed to chose between them here, or
-indeed any logic that pertains to validating a structure post-parse, can be performed away from
-the main parsing logic.
+These builders each encapsulate both of the overlapping cases. If the list of results only has one
+element, then it indicates we should not be creating a tuple. With these new builders replacing the
+old ones, we can adjust our parsers:
 
--->
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+    (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+ <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+ <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+
+private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
+                              <|> ListTy("[" *> `<type>` <* "]")
+                              <|> ParenTyOrTupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> ("(" *> (TupleCon(count1(","))
+                             <|> TupleLitOrParensVal(sepBy1(`<expr>`, ","))) <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+By making use of our special builders, we've eliminated the pesky `attempt`s. I've put the parenteses
+back inside the builder for the `<pat-naked>` and `<type-atom>` rules, because it cuts down on a set
+of parentheses, and, in my opinion, it looks a bit cleaner.
+
+#### Part 3: Numbers in `<literal>`
+With the tools we've already developed so far, this one is easy. Let's remind ourselves of the rule
+first:
+
+```scala
+/*
+val INTEGER: Parsley[Int] = lexer.natural
+val FLOAT: Parsley[Double] = lexer.float
+val INT_OR_FLOAT: Parsley[Either[Int, Double]] = lexer.naturalOrFloat
+*/
+private val `<literal>` = attempt(HsDouble(FLOAT)) <|> HsInt(INTEGER) <|> HsString(STRING) <|> HsChar(CHAR)
+```
+
+The problem here is that floats and ints share a common leading prefix: the whole number part. When
+we defined the `lexer`, I mentioned that it supports a `naturalOrFloat` token. Now it's time to make
+use of it to remove this `attempt`. Our first thought might be to make a builder that can accomodate
+either of them, and that would be a fine idea:
+
+```scala
+object HsIntOrDouble {
+    def apply(x: Parsley[Either[Int, Double]]): Parsley[Literal] = x.map {
+        case Left(n) => HsInt(n)
+        case Right(f) => HsDouble(f)
+    }
+}
+
+private val `<literal>` = HsIntOrDouble(INT_OR_FLOAT) <|> HsString(STRING) <|> HsChar(CHAR)
+```
+
+And this works fine! However, I do want to touch on another possible implementation of this, just to
+demonstrate that the functionality exists. We can make use of the `branch` combinator:
+
+```scala
+//def branch[A, B, C](p: =>Parsley[Either[A, B]],
+//                    l: =>Parsley[A => C],
+//                    r: =>Parsley[B => C]): Parsley[C]
+
+private val `<literal>` =
+    branch(INT_OR_FLOAT, pure(HsInt), pure(HsDouble)) <|> HsString(STRING) <|> HsChar(CHAR)
+```
+
+What this is saying is that if we have a `Left` result from `INT_OR_FLOAT` we should take the first
+branch `pure(HsInt)` and otherwise we take the second `pure(HsDouble)`. It turns out that Parsley
+can optimise this (since it has `pure` on both branches) so that it is exactly equivalent to the
+previous version we made using `.map`:
+
+```scala
+branch(p, pure(f), pure(g)) == p.map {
+    case Left(x) => f(x)
+    case Right(y) => f(y)
+}
+```
+
+#### Part 4: Loose ends
+At this point, there are four `attempt`s left in the entire parser: one in `<type-con>`, one in
+`<pat-paren>`, one in `<pat-naked>`, and, finally, one in `<program>`. At this point it gets much
+harder to remove them without altering the grammar substaintially. Let's see how much more we can do
+to remove them and explore some of the more dramatic changes it entails to the parser. We'll start
+with the `attempt` in `<type-con>`.
+
+The reason for this `attempt` is more obvious when we compare it with `<type-atom>`:
+
+```scala
+private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
+                              <|> ListTy("[" *> `<type>` <* "]")
+                              <|> ParenTyOrTupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+private val `<type-con>` = (`<con-id>`
+                        <|> (ListConTy <# "[]")
+                        <|> attempt("(" *> (FunConTy <# "->" <|> TupleConTy(count1(","))) <* ")"))
+```
+
+The `attempt` in `<type-con>` is used to backtrack out of the parentheses, since `ParenTyOrTupleTy`
+will also consume them if we didn't see a `->` or a `,`. Thankfully, `<type-con>` is used in one
+place in the parser, and we are looking at it! To fix this `attempt` we just need to be destructive
+and stop following the grammar as rigidly as we have been. Let's inline `<type-con>` into `<type-atom>`
+to start with:
+
+```scala
+private lazy val `<type-atom>` =
+       (`<con-id>`
+    <|> (ListConTy <# "[]")
+    <|> attempt("(" *> (FunConTy <# "->" <|> TupleConTy(count1(","))) <* ")")
+    <|> `<var-id>` <|> (UnitTy <# "()")
+    <|> ListTy("[" *> `<type>` <* "]")
+    <|> ParenTyOrTupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+```
+
+Right, now that they have been put together, we can see the problem more clearly. Let's now
+reorganise the parser so that the problematic parentheses appear next to each other: it's worth
+mentioning that, for parsers without backtracking, we can always reorder the branches without
+consequence; the restriction is that backtracking parsers cannot move ahead of their paired up branch.
+
+```scala
+private lazy val `<type-atom>` =
+       (`<con-id>` <|> `<var-id>`
+    <|> (UnitTy <# "()") <|> (ListConTy <# "[]")
+    <|> ListTy("[" *> `<type>` <* "]")
+    <|> attempt("(" *> (FunConTy <# "->" <|> TupleConTy(count1(","))) <* ")")
+    <|> ParenTyOrTupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+```
+
+This parser is a bit neater, and now we can apply our favourite tricks from part 1 to resolve this
+`attempt`:
+
+```scala
+private lazy val `<type-atom>` =
+       (`<con-id>` <|> `<var-id>`
+    <|> (UnitTy <# "()") <|> (ListConTy <# "[]")
+    <|> ListTy("[" *> `<type>` <* "]")
+    <|> ("(" *> (FunConTy <# "->"
+             <|> TupleConTy(count1(","))
+             <|> ParenTyOrTupleTy(sepBy1(`<type>`, ","))) <* ")"))
+```
+
+Nice! One down, three to go. Let's have a look at the two involving patterns together:
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+        (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
+private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+I've omitted the `<pat>` rule here, since it's not relevant. Right, so the interaction of these rules
+is quite intricate! The `attempt` in `<pat-paren>` is there because `<pat-app>` reads a `<pat-con>`
+and `<pat-naked>` can also read one of those. Additionally, within `<pat-naked>`, the `attempt` is
+guarding against yet more parentheses ambiguity caused by `ConsCon`, `TupleCon`, and
+`NestedPatOrPatTuple`. Now, our first thought might be that we can eliminate the `attempt` within
+`<pat-naked>` with the same strategy we used for `<type-con>`; we certainly could, but `<pat-con>`
+is used in _two_ places, so doing so will cause duplication in the parser. This is a trade-off:
+inlining `<pat-con>` will eliminate backtracking and make the parser more efficient, but that comes
+at the cost of increased code size; in this case, in fact, the backtracking is limited to a single
+character, which is relatively cheap, _and_ the size of the rule is small, so inlining it will not
+increase the code size significantly. It doesn't really matter either way what we do, so let's
+reinforce our factoring skills and duplicate the code to eliminate the `attempt`!
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+        (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> attempt("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
+private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+In the above parser, I inlined the parser and reorganised it to bring the offending sub-rules together.
+We know the drill by this point, let's factor that out:
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+        (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> ("(" *> (ConsCon <# ":"
+              <|> TupleCon(count1(","))
+              <|> NestedPatOrPatTuple(sepBy1(`<pat>`, ","))) <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
+private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+Nice, another `attempt` down! Now, what about the `attempt` in `<pat-paren>`? Well, it turns out
+that, by eliminating the first `attempt`, we've stop ourselves from being able to deal with this one!
+The reason is that we've cannibalised the common `<pat-con>` structure into our factored parentheses
+in `<pat-naked>`: oops! This `attempt` is actually worse than the other one, since it can backtrack
+out of an entire `<pat-con>` as opposed to just a single `(`. So, could we undo what we've just done
+and fix this one instead? We certainly could; but this transformation is very violent since
+`<pat-naked>` appears in other places in the parser. That being said, lets do it!
+
+The first step is to return to our old parser:
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+        (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked>`
+private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+Now, we know that the `<pat-con>` is the problematic bit here, so let's break the `<pat-naked>` into
+two rules:
+
+```scala
+private lazy val `<pat-naked>` = attempt(`<pat-con>`) <|> `<pat-naked'>`
+private lazy val `<pat-naked'>`: Parsley[PatNaked] =
+        (`<var-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> attempt(`<pat-con>`) <|> `<pat-naked'>`
+private lazy val `<pat-app>` = PatApp(`<pat-con>`, some(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+Now, notice that I've inlined `<pat-naked>` into `<pat-paren>`. The reason I did this is to make it
+clear that the part we are trying to factor is the `<pat-con>`. In fact, let's do a little bit of
+shuffling and move it into `<pat-app>`:
+
+```scala
+private lazy val `<pat-naked>` = attempt(`<pat-con>`) <|> `<pat-naked'>`
+private lazy val `<pat-naked'>`: Parsley[PatNaked] =
+        (`<var-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked'>`
+private lazy val `<pat-app>` = attempt(PatApp(`<pat-con>`, some(`<pat-naked>`))) <|> `<pat-con>`
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+Now, the aim here is to smash those `<pat-con>`s together! We can introduce a new builder to handle
+this, and switch `some` for `many`:
+
+```scala
+object PatAppIfNonEmpty {
+    def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatParen] = (con, args).zipped.map {
+        case (con, Nil) => con
+        case (con, args) => PatApp(con, args)
+    }
+}
+```
+
+Now, compared to the original `PatApp` builder, this one returns a `PatParen` instead of a `PatApp`.
+This is because that is the common supertype of `PatApp` and `PatCon`. Let's see what the parser
+looks like now:
+
+```scala
+private lazy val `<pat-naked>` = attempt(`<pat-con>`) <|> `<pat-naked'>`
+private lazy val `<pat-naked'>`: Parsley[PatNaked] =
+        (`<var-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = attempt(`<pat-app>`) <|> `<pat-naked'>`
+private lazy val `<pat-app>` = PatAppIfNonEmpty(`<pat-con>`, many(`<pat-naked>`))
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+Now, since we've switched to a `many`, we can actually push both of our `attempt`s down into the
+`<pat-con>` and leave it at that:
+
+```scala
+private lazy val `<pat-naked>` = `<pat-con>` <|> `<pat-naked'>`
+private lazy val `<pat-naked'>`: Parsley[PatNaked] =
+        (`<var-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+     <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+     <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+private lazy val `<pat-paren>` = `<pat-app>` <|> `<pat-naked'>`
+private lazy val `<pat-app>` = PatAppIfNonEmpty(`<pat-con>`, many(`<pat-naked>`))
+private lazy val `<pat-con>` = (attempt("(" *> (ConsCon <# ":"
+                                            <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+```
+
+So, can we remove that last `attempt`? No. At least not that I can see. What we can do, however, is
+make its scope ever so slightly smaller:
+
+```scala
+private lazy val `<pat-con>` = ((attempt("(" *> (ConsCon <# ":" <|> TupleCon(count1(",")))) <* ")")
+                            <|> `<con-id>`)
+```
+
+All I've done there is move it one parser to the left, that way, we commit to the branch as soon as
+we've seen either a `,` or a `:` and can't backtrack out of the closing bracket. That's as good as
+we're going to get. A little unsatisfying, perhaps, but it's really such a minor point.
+
+So, now what? Well, we have one final `attempt` we can look at. And it's trickier than it looks.
+
+```scala
+private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> attempt(`<declaration>`) <|> `<clause>`, skipSome(NEWLINE)))
+
+private lazy val `<declaration>` = Decl(`<var-id>`, "::" *> `<type>`)
+
+private lazy val `<clause>` = Clause(`<var-id>`, many(`<pat-naked>`), option(`<guard>`), "=" *> `<expr>`)
+```
+
+I've skipped out the irrelevant `<data>` parser here. So, from the outset, this `attempt` doesn't
+look so bad: both `<declaration>` and `<clause>` share a `<var-id>`. This, in theory, should be easy
+to factor out. The problem is the builders: when we factor out `<var-id>` we no longer have the right
+shape to use their builders. You might think that the solution is to introduce an `Either`, like we
+did with the `INT_OR_FLOAT` lexeme. This would work out ok, but is a little clunky. The new builder
+would be dealing with `Either[Type, (List[PatNaked], Option[Expr], Expr)])]`. Let's start with this
+approach first, and then see an alternative that keeps the two builders separate.
 
 ## Concluding Thoughts
