@@ -140,7 +140,7 @@ object ast {
 
     case class Decl(id: VarId, ty: Type) extends ProgramUnit
 
-    case class Clause(id: VarId, pats: List[Pat], guard: Option[Expr], rhs: Expr) extends ProgramUnit
+    case class Clause(id: VarId, pats: List[PatNaked], guard: Option[Expr], rhs: Expr) extends ProgramUnit
     sealed trait Pat
     case class PatCons(x: PatParen, xs: Pat) extends Pat
     sealed trait PatParen extends Pat
@@ -370,7 +370,7 @@ object Decl {
     def apply(id: Parsley[VarId], ty: Parsley[Type]): Parsley[Decl] = (id, ty).zipped(Decl(_, _))
 }
 object Clause {
-    def apply(id: Parsley[VarId], pats: Parsley[List[Pat]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[Clause] = (id, pats, guard, rhs).zipped(Clause(_, _, _, _))
+    def apply(id: Parsley[VarId], pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[Clause] = (id, pats, guard, rhs).zipped(Clause(_, _, _, _))
 }
 object PatCons extends ParserBuilder[(PatParen, Pat) => Pat] { val parser = pure(PatCons(_, _)) }
 object PatApp {
@@ -1092,8 +1092,8 @@ private lazy val `<pat-con>` = (attempt("(" *> (ConsCon <# ":"
                             <|> `<con-id>`)
 ```
 
-So, can we remove that last `attempt`? No. At least not that I can see. What we can do, however, is
-make its scope ever so slightly smaller:
+So, can we remove that last `attempt`? No. At least not without a collosal amount of very destructive
+refactoring of the grammar. What we can do, however, is make its scope ever so slightly smaller:
 
 ```scala
 private lazy val `<pat-con>` = ((attempt("(" *> (ConsCon <# ":" <|> TupleCon(count1(",")))) <* ")")
@@ -1120,6 +1120,475 @@ to factor out. The problem is the builders: when we factor out `<var-id>` we no 
 shape to use their builders. You might think that the solution is to introduce an `Either`, like we
 did with the `INT_OR_FLOAT` lexeme. This would work out ok, but is a little clunky. The new builder
 would be dealing with `Either[Type, (List[PatNaked], Option[Expr], Expr)])]`. Let's start with this
-approach first, and then see an alternative that keeps the two builders separate.
+approach first, and then see an alternative that keeps the two builders separate and avoids the
+tuple.
+
+```scala
+type PartialClause = (List[PatNaked], Option[Expr], Expr)
+object DeclOrClause {
+    def apply(id: Parsley[VarId],
+              declOrClause: Parsley[Either[Type, PartialClause]]): Parsley[ProgramUnit] =
+        (id, declOrClause).zipped.map {
+            case (v, Left(ty)) => Decl(v, ty)
+            case (v, Right((args, guard, body))) => Clause(v, args, guard, body)
+        }
+}
+
+object Clause {
+    def apply(id: Parsley[VarId], partialClause: Parsley[PartialClause]): Parsley[Clause] = (id, partialClause).zipped.map {
+        case (v, (args, guard, body)) => Clause(v, args, guard, body)
+    }
+}
+```
+
+Now, to make this work nicely, I'm going to add an extra combinator to Parsley:
+
+```scala
+implicit class ParserSum[P, +A](p: P)(implicit con: P => Parsley[A]) {
+    def <+>[B](q: Parsley[B]): Parsley[Either[A, B]] = p.map(Left(_)) <|> q.map(Right(_))
+}
+```
+
+Pronounced "sum", this parser works like `<|>` except it returns its result into a co-product. Using
+this, we can define the factored `<program>`:
+
+```scala
+private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
+
+private lazy val `<decl-or-clause>` = DeclOrClause(`<var-id>`, `<declaration>` <+> `<partial-clause>`)
+
+private lazy val `<declaration>` = "::" *> `<type>`
+
+private lazy val `<clause>` = Clause(`<var-id>`, `<partial-clause>`)
+private lazy val `<partial-clause>` = (many(`<pat-naked>`), option(`<guard>`), "=" *> `<expr>`).zipped
+```
+
+Why have we got two `<clause>`s? Well, we also need a `<clause>` for the `let`-expressions further
+down the parser. Now, there isn't anything wrong with this parser, and its a perfectly reasonable
+approach. But let's also take a look at the other way we could have done this. This time, we'll change
+the two original builders, but won't introduce a third:
+
+```scala
+object Decl {
+    def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => Decl(_, t))
+}
+object Clause {
+    def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
+        (pats, guard, rhs).zipped((p, g, e) => Clause(_, p, g, e))
+}
+```
+
+This time, the two builders return functions that take the factored `VarId`. How does this change
+the parser?
+
+```scala
+private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
+
+private lazy val `<decl-or-clause>` = `<var-id>` <**> (`<declaration>` <|> `<partial-clause>`)
+
+private lazy val `<declaration>` = Decl("::" *> `<type>`)
+
+private lazy val `<clause>` = `<var-id>` <**> `<partial-clause>`
+private lazy val `<partial-clause>` = Clause(many(`<pat-naked>`), option(`<guard>`), "=" *> `<expr>`)
+```
+
+This also works completely fine. This time, we use `<**>` to apply the `<var-id>` to the partially
+built AST nodes. The advantage of this style is that it's a little more concise, and involves less
+unnecessary object construction. _However_, this version has a subtle flaw: suppose we wanted to
+add position information to the AST, then where would the `pos` go? The position information would
+be in the `var-id>`, and we'd have to extract it out in our builders, for example:
+
+```scala
+object Decl {
+    def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => v => Decl(v, t)(v.pos))
+}
+object Clause {
+    def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
+        (pats, guard, rhs).zipped((p, g, e) => v => Clause(v, p, g, e)(v.pos))
+}
+```
+
+This is really brittle: it is relying on the `VarId` type having _and exposing_ its position
+information. In contrast, here's how our other builder would be transformed:
+
+```scala
+object DeclOrClause {
+    def apply(id: Parsley[VarId],
+              declOrClause: Parsley[Either[Type, PartialClause]]): Parsley[ProgramUnit] =
+        (pos, id, declOrClause).zipped.map {
+            case (pos, v, Left(ty)) => Decl(v, ty)(pos)
+            case (pos, v, Right((args, guard, body))) => Clause(v, args, guard, body)(pos)
+        }
+}
+```
+
+Much more straightforward, with no effect on any other builder! This is work considering if you do
+find yourself in this sort of position (no pun intended). That being said, in our case we have opted
+not to track position information in the parser, so I'm going to do with the `<**>` based version,
+which is slightly cleaner and a _tiny_ bit more efficient. Regardless of which method we pick, however,
+that pesky `attempt` is gone! That leaves us in a final state with a _single_ `attempt` which has a
+maximum backtrack of one character. In other words, this parser runs in linear-time. Excellent!
 
 ## Concluding Thoughts
+In this (rather long) page, we've explored the implementation of an entire parser for a subset of
+Haskell from _scratch_. We've also seen a few techniques for factoring out common branches of the
+parser and applied everything we've learnt so far to a real example. We are going to come back to
+this parser later in the series: we've got to add better error messages, and deal with Haskell's
+indentation-sensitive off-side rule! Here's the full source post-optimisation of the parser, lexer,
+and AST.
+
+<details>
+<summary>The final source code</summary>
+<p>
+
+```scala
+import parsley.Parsley, Parsley._
+import scala.language.implicitConversions
+
+object ast {
+    import parsley.implicits.zipped.{Zipped2, Zipped3, Zipped4}
+    case class HaskellProgram(lines: List[ProgramUnit])
+    sealed trait ProgramUnit
+    case class Data(id: ConId, tys: List[VarId], cons: List[Con]) extends ProgramUnit
+    case class Con(id: ConId, tys: List[TyAtom])
+
+    case class Decl(id: VarId, ty: Type) extends ProgramUnit
+
+    case class Clause(id: VarId, pats: List[PatNaked], guard: Option[Expr], rhs: Expr) extends ProgramUnit
+    sealed trait Pat
+    case class PatCons(x: PatParen, xs: Pat) extends Pat
+    sealed trait PatParen extends Pat
+    case class PatApp(con: PatCon, args: List[PatNaked]) extends PatParen
+    sealed trait PatNaked extends PatParen
+    case object NilCon extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(NilCon) }
+    case object Wild extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(Wild) }
+    case class NestedPat(pat: Pat) extends PatNaked
+    case class PatTuple(xs: List[Pat]) extends PatNaked
+    case class PatList(xs: List[Pat]) extends PatNaked
+    sealed trait PatCon extends PatNaked
+    case object ConsCon extends PatCon with ParserBuilder[PatCon] { val parser = pure(ConsCon) }
+
+    sealed trait Type
+    case class FunTy(argTy: Type_, resTy: Type) extends Type
+    sealed trait Type_ extends Type
+    case class TyApp(tyF: Type_, tyX: TyAtom) extends Type_
+    sealed trait TyAtom extends Type_
+    case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
+    case class ListTy(ty: Type) extends TyAtom
+    case class TupleTy(tys: List[Type]) extends TyAtom
+    // This is needed if we want to maximise the well-typedness of the parser
+    // For a parser as big as this one, it's definitely desirable: we can always
+    // weaken the types later if we want to!
+    case class ParenTy(ty: Type) extends TyAtom
+    case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
+    case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
+    case class TupleConTy(arity: Int) extends TyAtom
+
+    // We'll model this layer by layer, to maximise the flexiblity whilst maintaining
+    // The type safety: by using subtyping, we can avoid useless wrapper constructors
+    sealed trait Expr
+    case class WeakApp(f: Expr, arg: Expr1) extends Expr
+    sealed trait Expr1 extends Expr
+    case class Or(x: Expr2, y: Expr1) extends Expr1
+    sealed trait Expr2 extends Expr1
+    case class And(x: Expr3, y: Expr2) extends Expr2
+    sealed trait Expr3 extends Expr2
+    // We could certainly compress this by factoring out the op!
+    // Notice that these operators have Expr4 on both sides: this implies they are
+    // not left _or_ right associative! x < y < z is not legal in Haskell
+    case class Less(x: Expr4, y: Expr4) extends Expr3
+    case class LessEqual(x: Expr4, y: Expr4) extends Expr3
+    case class Greater(x: Expr4, y: Expr4) extends Expr3
+    case class GreaterEqual(x: Expr4, y: Expr4) extends Expr3
+    case class Equal(x: Expr4, y: Expr4) extends Expr3
+    case class NotEqual(x: Expr4, y: Expr4) extends Expr3
+    sealed trait Expr4 extends Expr3
+    case class Cons(x: Expr5, xs: Expr4) extends Expr4
+    case class Append(xs: Expr5, ys: Expr4) extends Expr4
+    sealed trait Expr5 extends Expr4
+    case class Add(x: Expr5, y: Expr6) extends Expr5
+    case class Sub(x: Expr5, y: Expr6) extends Expr5
+    sealed trait Expr6 extends Expr5
+    case class Negate(x: Expr6) extends Expr6
+    sealed trait Expr7 extends Expr6
+    case class Mul(x: Expr7, y: Expr8) extends Expr7
+    case class Div(x: Expr7, y: Expr8) extends Expr7
+    sealed trait Expr8 extends Expr7
+    case class Exp(x: Expr9, y: Expr8) extends Expr8
+    sealed trait Expr9 extends Expr8
+    case class Comp(f: Expr10, g: Expr9) extends Expr9
+    sealed trait Expr10 extends Expr9
+    case class Lam(args: List[Pat], body: Expr) extends Expr10
+    case class Let(binding: Clause, in: Expr) extends Expr10
+    case class If(cond: Expr, thenExpr: Expr, elseExpr: Expr) extends Expr10
+    case class Case(scrutinee: Expr, cases: List[Alt]) extends Expr10
+    case class Alt(pat: Pat, body: Expr)
+    sealed trait Expr10_ extends Expr10
+    case class StrongApp(f: Expr10_, arg: Term) extends Expr10_
+
+    sealed trait Term extends Expr10_
+    case class ConId(v: String) extends Term with PatCon with TyAtom
+    case class VarId(v: String) extends Term with PatNaked with TyAtom
+    case object UnitCon extends Term with PatNaked with ParserBuilder[Term with PatNaked] { val parser = pure(UnitCon) }
+    case class TupleCon(arity: Int) extends Term with PatCon
+    case class ParensVal(x: Expr) extends Term
+    case class TupleLit(xs: List[Expr]) extends Term
+    case class ListLit(xs: List[Expr]) extends Term
+
+    trait Literal extends Term with PatNaked
+    case class HsInt(x: Int) extends Literal
+    case class HsString(s: String) extends Literal
+    case class HsChar(c: Char) extends Literal
+    case class HsDouble(x: Double) extends Literal
+
+    // Builders
+    trait ParserBuilder[T] {
+        val parser: Parsley[T]
+        final def <#(p: Parsley[_]): Parsley[T] = parser <* p
+    }
+
+    object WeakApp extends ParserBuilder[(Expr, Expr1) => Expr] { val parser = pure(WeakApp(_, _)) }
+    object Or extends ParserBuilder[(Expr2, Expr1) => Expr1] { val parser = pure(Or(_, _)) }
+    object And extends ParserBuilder[(Expr3, Expr2) => Expr2] { val parser = pure(And(_, _)) }
+    object Less extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Less(_, _)) }
+    object LessEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(LessEqual(_, _)) }
+    object Greater extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Greater(_, _)) }
+    object GreaterEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(GreaterEqual(_, _)) }
+    object Equal extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Equal(_, _)) }
+    object NotEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(NotEqual(_, _)) }
+    object Cons extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Cons(_, _)) }
+    object Append extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Append(_, _)) }
+    object Add extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Add(_, _)) }
+    object Sub extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Sub(_, _)) }
+    object Negate extends ParserBuilder[Expr6 => Expr6] { val parser = pure(Negate(_)) }
+    object Mul extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Mul(_, _)) }
+    object Div extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Div(_, _)) }
+    object Exp extends ParserBuilder[(Expr9, Expr8) => Expr8] { val parser = pure(Exp(_, _)) }
+    object Comp extends ParserBuilder[(Expr10, Expr9) => Expr9] { val parser = pure(Comp(_, _)) }
+
+    object FunTy extends ParserBuilder[(Type_, Type) => Type] { val parser = pure(FunTy(_, _)) }
+
+    object Lam {
+        def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
+    }
+    object Let {
+        def apply(binding: Parsley[Clause], in: Parsley[Expr]): Parsley[Let] = (binding, in).zipped(Let(_, _))
+    }
+    object If {
+        def apply(cond: Parsley[Expr], thenExpr: Parsley[Expr], elseExpr: Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).zipped(If(_, _, _))
+    }
+    object Case {
+        def apply(scrutinee: Parsley[Expr], cases: Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).zipped(Case(_, _))
+    }
+    object Alt {
+        def apply(pat: Parsley[Pat], body: Parsley[Expr]): Parsley[Alt] = (pat, body).zipped(Alt(_, _))
+    }
+    object ConId {
+        def apply(v: Parsley[String]): Parsley[ConId] = v.map(ConId(_))
+    }
+    object VarId {
+        def apply(v: Parsley[String]): Parsley[VarId] = v.map(VarId(_))
+    }
+    object TupleCon {
+        def apply(arity: Parsley[Int]): Parsley[TupleCon] = arity.map(TupleCon(_))
+    }
+    object ListLit {
+        def apply(xs: Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
+    }
+    object HsString {
+        def apply(s: Parsley[String]): Parsley[HsString] = s.map(HsString(_))
+    }
+    object HsChar {
+        def apply(c: Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
+    }
+    object Data {
+        def apply(id: Parsley[ConId], tys: Parsley[List[VarId]], cons: Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).zipped(Data(_, _, _))
+    }
+    object Con {
+        def apply(id: Parsley[ConId], tys: Parsley[List[TyAtom]]): Parsley[Con] = (id, tys).zipped(Con(_, _))
+    }
+    object Decl {
+        def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => Decl(_, t))
+    }
+    object Clause {
+        def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
+            (pats, guard, rhs).zipped((p, g, e) => Clause(_, p, g, e))
+    }
+    object PatCons extends ParserBuilder[(PatParen, Pat) => Pat] { val parser = pure(PatCons(_, _)) }
+    object PatList extends PatNaked {
+        def apply(xs: Parsley[List[Pat]]): Parsley[PatList] = xs.map(PatList(_))
+    }
+    object TupleConTy {
+        def apply(arity: Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
+    }
+    object ListTy {
+        def apply(ty: Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
+    }
+
+    object NestedPatOrPatTuple {
+        def apply(ps: Parsley[List[Pat]]): Parsley[PatNaked] = ps.map {
+            case List(p) => NestedPat(p)
+            case ps => PatTuple(ps)
+        }
+    }
+
+    object ParenTyOrTupleTy {
+        def apply(tys: Parsley[List[Type]]): Parsley[TyAtom] = tys.map {
+            case List(ty) => ParenTy(ty)
+            case tys => TupleTy(tys)
+        }
+    }
+
+    object TupleLitOrParensVal {
+        def apply(xs: Parsley[List[Expr]]): Parsley[Term] = xs.map {
+            case List(x) => ParensVal(x)
+            case xs => TupleLit(xs)
+        }
+    }
+
+    object HsIntOrDouble {
+        def apply(x: Parsley[Either[Int, Double]]): Parsley[Literal] = x.map {
+            case Left(n) => HsInt(n)
+            case Right(f) => HsDouble(f)
+        }
+    }
+
+    object PatAppIfNonEmpty {
+        def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatParen] = (con, args).zipped.map {
+            case (con, Nil) => con
+            case (con, args) => PatApp(con, args)
+        }
+    }
+}
+
+object lexer {
+    import parsley.token.{Lexer, Predicate, LanguageDef}
+    import parsley.character.{alphaNum, upper, lower, newline}
+    import parsley.combinator.{many, option, eof}
+    import parsley.implicits.character.{stringLift, charLift}
+    import parsley.implicits.zipped.Zipped3
+    import parsley.errors.combinator._
+    private val haskell = LanguageDef.plain.copy(
+        commentStart = "/*",
+        commentEnd = "*/",
+        commentLine = "//",
+        nestedComments = true,
+        keywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
+        operators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==", "/=", ":", "++", "+", "-", "*", "/", "^", "."),
+        identLetter = Predicate(c => c.isLetterOrDigit || c == '_' || c == '\''),
+        space = Predicate(c => c == ' ' || c == '\t') // No newlines!
+    )
+
+    private val lexer = new Lexer(haskell)
+
+    private val identifierTail = many(alphaNum <|> '_')
+    private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).zipped {
+        (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
+    }
+    val CON_ID = lexer.lexeme(idMaker(upper))
+    val VAR_ID = lexer.lexeme(idMaker(lower).filterOut {
+        case k if haskell.keywords(k) => s"keyword $k cannot be used as an identifier"
+    })
+    val INT_OR_FLOAT = lexer.naturalOrFloat
+    val STRING = lexer.stringLiteral
+    val CHAR = lexer.charLiteral
+
+    val NEWLINE = void(lexer.lexeme(newline))
+
+    def atomic[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+            if (haskell.keywords(s))       lexer.keyword(s)
+            else if (haskell.operators(s)) lexer.maxOp(s)
+            else                           void(lexer.symbol_(s))
+        }
+    }
+}
+
+object parser {
+    import lexer._
+    import implicits.implicitLexeme
+    import ast._
+    import parsley.combinator.{sepBy, sepBy1, many, some, option, skipMany, skipSome, sepEndBy}
+    import parsley.expr.{precedence, InfixL, InfixR, Prefix, NonAssoc, SOps, Atoms, chain}
+    import parsley.errors.ErrorBuilder
+    import parsley.Result
+
+    private def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
+
+    def parse[Err: ErrorBuilder](input: String): Result[Err, List[ProgramUnit]] = `<program>`.parse(input)
+
+    private val `<literal>` = HsIntOrDouble(INT_OR_FLOAT) <|> HsString(STRING) <|> HsChar(CHAR)
+    private val `<var-id>` = VarId(VAR_ID)
+    private val `<con-id>` = ConId(CON_ID)
+
+    private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
+
+    private lazy val `<data>` = Data("data" *> `<con-id>`, many(`<var-id>`), "=" *> `<constructors>`)
+    private lazy val `<constructors>` = sepBy1(`<constructor>`, "|")
+    private lazy val `<constructor>` = Con(`<con-id>`, many(`<type-atom>`))
+
+    private lazy val `<decl-or-clause>` = `<var-id>` <**> (`<declaration>` <|> `<partial-clause>`)
+    private lazy val `<declaration>` = Decl("::" *> `<type>`)
+    private lazy val `<clause>` = `<var-id>` <**> `<partial-clause>`
+    private lazy val `<partial-clause>` = Clause(many(`<pat-naked>`), option(`<guard>`), "=" *> `<expr>`)
+    private lazy val `<pat-naked>` = `<pat-con>` <|> `<pat-naked'>`
+    private lazy val `<pat-naked'>`: Parsley[PatNaked] =
+            (`<var-id>` <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+        <|> NestedPatOrPatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+        <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+    private lazy val `<pat>` = chain.right1(`<pat-paren>`, PatCons <# ":")
+    private lazy val `<pat-paren>` = `<pat-app>` <|> `<pat-naked'>`
+    private lazy val `<pat-app>` = PatAppIfNonEmpty(`<pat-con>`, many(`<pat-naked>`))
+    private lazy val `<pat-con>` = ((attempt("(" *> (ConsCon <# ":"
+                                                 <|> TupleCon(count1(",")))) <* ")")
+                                <|> `<con-id>`)
+
+    private lazy val `<guard>` = "|" *> `<expr>`
+
+    private lazy val `<type>`: Parsley[Type] = chain.right1(`<type-app>`, FunTy <# "->")
+    private lazy val `<type-app>` = `<type-atom>`.reduceLeft(TyApp)
+    private lazy val `<type-atom>` =
+           (`<con-id>` <|> `<var-id>`
+        <|> (UnitTy <# "()") <|> (ListConTy <# "[]")
+        <|> ListTy("[" *> `<type>` <* "]")
+        <|> ("(" *> (FunConTy <# "->"
+                <|> TupleConTy(count1(","))
+                <|> ParenTyOrTupleTy(sepBy1(`<type>`, ","))) <* ")"))
+
+    private lazy val `<expr>`: Parsley[Expr] =
+        precedence(SOps(InfixL)(WeakApp   <# "$") +:
+                   SOps(InfixR)(Or        <# "||") +:
+                   SOps(InfixR)(And       <# "&&") +:
+                   SOps(NonAssoc)(Less    <# "<",  LessEqual    <# "<=",
+                                  Greater <# ">",  GreaterEqual <# ">=",
+                                  Equal   <# "==", NotEqual     <# "/=") +:
+                   SOps(InfixR)(Cons      <# ":",  Append       <# "++") +:
+                   SOps(InfixL)(Add       <# "+",  Sub          <# "-") +:
+                   SOps(Prefix)(Negate    <# "-") +:
+                   SOps(InfixL)(Mul       <# "*",  Div          <# "/") +:
+                   SOps(InfixR)(Exp       <# "^") +:
+                   SOps(InfixR)(Comp      <# ".") +:
+                   `<expr-10>`)
+
+    private lazy val `<expr-10>` = Atoms(
+        Lam("\\" *> some(`<pat-naked>`), "->" *> `<expr>`),
+        Let("let" *> `<clause>`, "in" *> `<expr>`),
+        If("if" *> `<expr>`, "then" *> `<expr>`, "else" *> `<expr>`),
+        Case("case" *> `<expr>`, "of" *> "{" *> sepBy1(`<alt>`, (";" <|> NEWLINE) <* skipMany(NEWLINE)) <* "}"),
+        `<func-app>`)
+
+    private val `<alt>` = Alt(`<pat>`, "->" *> `<expr>`)
+    private lazy val `<func-app>` = `<term>`.reduceLeft(StrongApp)
+
+    private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                        <|> ("(" *> (TupleCon(count1(","))
+                                 <|> TupleLitOrParensVal(sepBy1(`<expr>`, ","))) <* ")")
+                        <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                        <|> `<literal>`)
+}
+```
+
+</p>
+</details>
