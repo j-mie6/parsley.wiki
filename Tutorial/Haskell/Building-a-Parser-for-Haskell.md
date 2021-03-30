@@ -568,7 +568,9 @@ object parser {
 Like I said, nothing too interesting here. Notice, however, that for `<pat>` I have used a
 `chain.right1`: we've been used to using `precedence`, but in cases like these the `chain`s are just
 so much more simple. Don't be afraid to make use of them! There are plenty `attempt`s here that we
-will come back and eliminate later on!
+will come back and eliminate later on: notably, the `attempt` in `<pat-paren>` is used to guard
+against a `<pat-con>` being parsed without any `<pat-naked>` - this needs to be parsed again in
+`<pat-naked>` itself.
 
 ### Types
 Again, here we can just see more examples of the same concepts we've already been working with.
@@ -647,7 +649,87 @@ choose (in most cases, `String`). It's useful to do this in case your unit tests
 the correctness of error messages!
 
 ## Optimising the Parser
-### Fixing the Backtracking with Tuples
+### Fixing Parentheses Backtracking
+Before we finish up this page, and move onto learning about error messages, let's deal with the last
+remaining warts in this version of our parser. There are several instances of backtracking: some are
+very avoidable, and others are potentially expensive. We will progress through them, in some cases
+making incremental changes. As I've said before, dealing with backtracking in an effective way is in
+most cases the trickiest part of actually writing a parser. Make sure you understand how the parser
+has been built up so far and convince yourself about why each instance of `attempt` in the previous
+parsers has been necessary before continuing.
+
+#### Part 1: `<pat-con>`, `<type-con>`, and `<term>`
+These three grammar rules are very straightforward to factor out and remove the backtracking for,
+so we will start with them first. Let's remind ourselves of the three rules in question and identify
+the parts we can handle:
+
+```scala
+private lazy val `<pat-con>` = (attempt("(" *> (ConsCon <# ":") <* ")")
+                            <|> TupleCon("(" *> count1(",") <* ")")
+                            <|> `<con-id>`)
+
+private val `<type-con>` = (`<con-id>`
+                        <|> (ListConTy <# "[]")
+                        <|> attempt("(" *> (FunConTy <# "->") <* ")")
+                        <|> attempt(TupleConTy("(" *> count1(",") <* ")")))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> attempt(TupleCon("(" *> count1(",") <* ")"))
+                    <|> attempt(ParensVal("(" *> `<expr>` <* ")"))
+                    <|> TupleLit("(" *> sepBy1(`<expr>`, ",") <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+Now, with `<pat-con>` and `<type-con>`, they both contain backtracking because there are two portions
+of the parser which lie within parentheses. You can see the same thing in the `<term>` parser,
+however, as we'll see, `<term>` will require a bit more extra work to fix the second instance of
+backtracking. Thankfully, these are all relatively easy to fix: we just need to distribute the
+parentheses through the rules that contain them on the _inside_. This is a nice warm-up exercise:
+
+```scala
+private lazy val `<pat-con>` = (attempt("(" *> (ConsCon <# ":") <* ")")
+                            <|> ("(" *> TupleCon(count1(",")) <* ")")
+                            <|> `<con-id>`)
+
+private val `<type-con>` = (`<con-id>`
+                        <|> (ListConTy <# "[]")
+                        <|> attempt("(" *> (FunConTy <# "->") <* ")")
+                        <|> attempt("(" *> TupleConTy(count1(",")) <* ")"))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> attempt("(" *> TupleCon(count1(",")) <* ")")
+                    <|> attempt("(" *> ParensVal(`<expr>`) <* ")")
+                    <|> ("(" *> TupleLit(sepBy1(`<expr>`, ",")) <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+With the parentheses distributed, we can see that they are easily factored out (on both the left-
+and the right-hand sides):
+
+```scala
+private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(","))) <* ")")
+                            <|> `<con-id>`)
+
+private val `<type-con>` = (`<con-id>`
+                        <|> (ListConTy <# "[]")
+                        <|> attempt("(" *> (FunConTy <# "->" <|> TupleConTy(count1(","))) <* ")"))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> ("(" *> (TupleCon(count1(","))
+                             <|> attempt(ParensVal(`<expr>`))
+                             <|> TupleLit(sepBy1(`<expr>`, ","))) <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+This has immediately eliminated three of the `attempt`s, but one persists inside `<term>`: this is
+because `ParensVal` and `TupleLit` both share an `<expr>`. This is a bit trickier to eliminate, but
+let's move on to tackling these.
+
+#### Part 2: `<pat-naked>`, `<type-atom>`, and `<term>` (again)
+
 <!--
 
 ```scala
