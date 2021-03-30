@@ -726,9 +726,58 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
 
 This has immediately eliminated three of the `attempt`s, but one persists inside `<term>`: this is
 because `ParensVal` and `TupleLit` both share an `<expr>`. This is a bit trickier to eliminate, but
-let's move on to tackling these.
+let's move on to tackling these. Note that the other `attempt` in `<type-con>` is due to a conflict
+in the wider grammar, we can look at that in part 3.
 
 #### Part 2: `<pat-naked>`, `<type-atom>`, and `<term>` (again)
+The next three grammar rules contain similar patterns to the last three, but solving the backtracking
+is less obvious. Let's start by recapping what the three rules are:
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+    (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+ <|> attempt(NestedPat("(" *> `<pat>` <* ")"))
+ <|> PatTuple("(" *> sepBy1(`<pat>`, ",") <* ")")
+ <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+
+private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
+                              <|> ("[" *> ListTy(`<type>`) <* "]")
+                              <|> attempt(ParenTy("(" *> `<type>` <* ")"))
+                              <|> TupleTy("(" *> sepBy1(`<type>`, ",") <* ")"))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> ("(" *> (TupleCon(count1(","))
+                             <|> attempt(ParensVal(`<expr>`))
+                             <|> TupleLit(sepBy1(`<expr>`, ","))) <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+First, let's do what we did to `<term>` to `<pat-naked>` and `<type-atom>`:
+
+```scala
+private lazy val `<pat-naked>`: Parsley[PatNaked] =
+    (`<var-id>` <|> attempt(`<pat-con>`) <|> (UnitCon <# "()") <|> (NilCon <# "[]") <|> `<literal>` <|> (Wild <# "_")
+ <|> ("(" *> (attempt(NestedPat(`<pat>`))
+          <|> PatTuple(sepBy1(`<pat>`, ","))) <* ")")
+ <|> PatList("[" *> sepBy(`<pat>`, ",") <* "]"))
+
+private lazy val `<type-atom>` = (`<type-con>` <|> `<var-id>` <|> (UnitTy <# "()")
+                              <|> ("[" *> ListTy(`<type>`) <* "]")
+                              <|> ("(" *> (attempt(ParenTy(`<type>`))
+                                       <|> TupleTy(sepBy1(`<type>`, ","))) <* ")"))
+
+private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
+                    <|> ("(" *> (TupleCon(count1(","))
+                             <|> attempt(ParensVal(`<expr>`))
+                             <|> TupleLit(sepBy1(`<expr>`, ","))) <* ")")
+                    <|> ListLit("[" *> sepBy(`<expr>`, ",") <* "]")
+                    <|> `<literal>`)
+```
+
+Hopefully you can see that all three rules are similar to eachother: they all have an `attempt`
+_inside_ the factored parentheses. The problem is that they use different builders and the `sepBy1`
+does not allow for easy factoring.
 
 <!--
 
