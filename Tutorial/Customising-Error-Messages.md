@@ -19,32 +19,43 @@ import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
 
-def token(str: String): Parsley[String] = attempt(string(str))
+object lexer {
+    private def token(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
-val lineComment = token("//") *> manyUntil(anyChar, endOfLine)
-val multiComment = token("/*") *> manyUntil(anyChar, token("*/"))
-val comment = lineComment <|> multiComment
-val skipWhitespace = skipMany(whitespace <|> comment)
+    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
+    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val comment = lineComment <|> multiComment
+    private val skipWhitespace = skipMany(whitespace <|> comment)
 
-def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
 
-val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    }
+}
 
-lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](atom)(
-  Ops(InfixL)("*" #> (_ * _)),
-  Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel}
 
-val p = skipWhitespace *> expr <* eof
+    lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
+    lazy val expr = precedence[Int](atom)(
+    Ops(InfixL)("*" #> (_ * _)),
+    Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+
+    val p = topLevel(expr)
+}
 ```
 
 So, before, we saw how this ran on succesful cases. Let's now start to see how it works on _bad_
 input.
 
 ```
-p.parse("5d")
+expressions.p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", digit, end of input, or whitespace
@@ -72,7 +83,7 @@ in the parser: `5(` or `5)` makes no sense either. As another small example, let
 to the error if we add a space between the 5 and the d.
 
 ```
-p.parse("5 d")
+expressions.p.parse("5 d")
 (line 1, column 3):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", end of input, or whitespace
@@ -82,7 +93,7 @@ p.parse("5 d")
 
 Neat, so this time round `digit` is no longer a valid alternative: clearly the number has come to
 an end because we wrote a space. But the other possibilities from before are still valid. So, how
-can we start making improvements? There are five combinators available to us for this purpose:
+can we start making improvements? There are seven combinators available to us for this purpose:
 
 * `.label` or `?` is the most common combinator you'll be using. It influences the way an _expected_
   behaves for the parser it annotates. Importantly, if the parser it is annotating failed _and_
@@ -93,7 +104,7 @@ can we start making improvements? There are five combinators available to us for
   with a given message. If there are multiple `fail`s that appear in the same message, they are
   each written on a newline.
 * `unexpected` is the least commonly used combinator in practice. When it is used, it will,
-  like `fail`, immediatel fails except it reports a custom unexpected message. Currently, only
+  like `fail`, immediately fails except it reports a custom unexpected message. Currently, only
   one unexpected message can be present in the error at once, so this is not very useful unless you
   really know what you are doing.
 * `.hide` is a method that removes the output of a parser from the error, it is essentially a nice
@@ -101,6 +112,8 @@ can we start making improvements? There are five combinators available to us for
 * `.explain` is a method that can provide _reasons_ for a parser's failure. If the parser can recover
   and move onto other alternatives, the reasons may be lost. But they can still be quite nice when
   used in the correct place!
+* `amend` and `entrench` are a pair of combinators that work together to correct the position of
+  some error messages. These are quite rare in practice.
 
 All of these can be found in the `parsley.errors.combinator` module.
 
@@ -120,7 +133,7 @@ val comment = (lineComment <|> multiComment).label("comment")
 Now let's run our parser from before:
 
 ```
-p.parse("5d")
+expressions.p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", comment, digit, end of input, or whitespace
@@ -149,7 +162,7 @@ val skipWhitespace = skipMany(whitespace <|> comment).hide
 Now let's check again:
 
 ```
-p.parse("5d")
+expressions.p.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", digit, or end of input
@@ -161,7 +174,7 @@ Great! The `hide` combinator has removed the information from the error message,
 looking a lot cleaner. But what if we started writing a comment, what would happen then?
 
 ```
-p.parse("5/*")
+expressions.p.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected "*/" or any character
@@ -177,15 +190,15 @@ however, to make it a bit friendlier:
 
 ```scala
 ...
-val lineComment = token("//") *> manyUntil(anyChar, endOfLine.label("end of comment"))
-val multiComment = token("/*") *> manyUntil(anyChar, token("*/").label("end of comment"))
+val lineComment = "//") *> manyUntil(anyChar, endOfLine.label("end of comment"))
+val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
 ...
 ```
 
 Now we get a more informative error message of:
 
 ```
-p.parse("5/*")
+expressions.p.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected any character or end of comment
@@ -199,7 +212,7 @@ Great! Now let's turn our attention back to expressions and not whitespace.
 Let's take a look at a very simple bad input and see how we can improve on it:
 
 ```
-p.parse("d")
+expressions.p.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or digit
@@ -219,14 +232,14 @@ val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit
 Now we get, the following, nicer error message:
 
 ```
-p.parse("d")
+expressions.p.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or number
   >d
   >^
 
-p.parse("5x")
+expressions.p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", digit, or end of input
@@ -251,7 +264,7 @@ val number =
 This gives us, again, a much nicer message:
 
 ```
-p.parse("5x")
+expressions.p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", end of input, or end of number
@@ -277,14 +290,14 @@ lazy val expr = precedence[Int](atom)(
 Now we arrive at our final form:
 
 ```
-p.parse("5x")
+expressions.p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected end of input, end of number, or operator
   >5x
   > ^
 
-p.parse( 67 + )
+expressions.p.parse( 67 + )
 (line 1, column 7):
   unexpected end of input
   expected "(" or number
@@ -311,7 +324,7 @@ Joe. The take home from this is to try and avoid labelling `expr` with `.label("
 because that just ends up making something that is no longer useful or informative:
 
 ```
-p.parse("")
+expressions.p.parse("")
 (line 1, column 1):
   unexpected end of input
   expected expression
@@ -334,28 +347,39 @@ import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
 import parsley.errors.combinator._
 
-def token(str: String): Parsley[String] = attempt(string(str))
+object lexer {
+    private def token(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
-val lineComment = token("//") *> manyUntil(anyChar, endOfLine.label("end of comment"))
-val multiComment = token("/*") *> manyUntil(anyChar, token("*/").label("end of comment"))
-val comment = (lineComment <|> multiComment).label("comment")
-val skipWhitespace = skipMany(whitespace <|> comment).hide
+    private val lineComment = "//" *> manyUntil(anyChar, endOfLine.label("end of comment"))
+    private val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
+    private val comment = (lineComment <|> multiComment).label("comment")
+    private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
-def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    val number =
+        lexeme(attempt(
+            digit.label("end of number").foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
+        )).label("number")
 
-val number =
-    lexeme(attempt(
-        digit.label("end of number").foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
-    )).label("number")
+    object implicits {
+        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    }
+}
 
-lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](atom)(
-  Ops(InfixL)("*".label("operator") #> (_ * _)),
-  Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
+object expressions {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, topLevel}
 
-val p = skipWhitespace *> expr <* eof
+    lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
+    lazy val expr = precedence[Int](atom)(
+        Ops(InfixL)("*".label("operator") #> (_ * _)),
+        Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
+
+    val p = topLevel(expr)
+}
 ```
 
 ## Using `explain`
@@ -375,7 +399,7 @@ cook up a string literal parser, supporting some (limited) escape sequences.
 ```scala
 import parsley.Parsley, Parsley.LazyParsley
 import parsley.implicits.character.charLift
-import parsley.combinator.{many, between}
+import parsley.combinator.{many, between, choice}
 import parsley.character._
 import parsley.errors.combinator._
 

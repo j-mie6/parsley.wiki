@@ -1,0 +1,1 @@
+Previously, we saw the most basic approach to improving error messages: `.label` and `.explain`. However, the other tools I listed in the post are valuable in their own right, but can be slightly less common. I would like to demonstrate their use here, as well as some more advanced patterns.
