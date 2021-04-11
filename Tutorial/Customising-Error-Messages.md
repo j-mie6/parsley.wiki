@@ -100,7 +100,7 @@ can we start making improvements? There are seven combinators available to us fo
   consumed input in the process, then the label will not be applied. We'll see an example of why
   this is useful later.
 * `fail` is useful, but a bit of a sledgehammer. When `fail` (or any of its derivative combinators
-  like `guard`) is used, it removes the unexpected and expected information and just replaces it
+  like `guardAgainst`) is used, it removes the unexpected and expected information and just replaces it
   with a given message. If there are multiple `fail`s that appear in the same message, they are
   each written on a newline.
 * `unexpected` is the least commonly used combinator in practice. When it is used, it will,
