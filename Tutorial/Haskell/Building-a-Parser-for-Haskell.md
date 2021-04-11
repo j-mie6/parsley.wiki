@@ -1143,15 +1143,7 @@ object Clause {
 }
 ```
 
-Now, to make this work nicely, I'm going to add an extra combinator to Parsley:
-
-```scala
-implicit class ParserSum[P, +A](p: P)(implicit con: P => Parsley[A]) {
-    def <+>[B](q: Parsley[B]): Parsley[Either[A, B]] = p.map(Left(_)) <|> q.map(Right(_))
-}
-```
-
-Pronounced "sum", this parser works like `<|>` except it returns its result into a co-product. Using
+Now, to make this work nicely, I'm going to make use of the `<+>` combinator: pronounced "sum", this parser works like `<|>` except it returns its result into a co-product (`Either`). Using
 this, we can define the factored `<program>`:
 
 ```scala
