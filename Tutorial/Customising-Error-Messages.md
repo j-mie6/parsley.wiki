@@ -60,7 +60,7 @@ expressions.p.parse("5d")
   unexpected "d"
   expected "*", "+", "-", "/*", "//", digit, end of input, or whitespace
   >5d
-  > ^
+    ^
 ```
 
 Let's start by breaking this error down first and understanding what the components of it are and
@@ -88,7 +88,7 @@ expressions.p.parse("5 d")
   unexpected "d"
   expected "*", "+", "-", "/*", "//", end of input, or whitespace
   >5 d
-  >  ^
+     ^
 ```
 
 Neat, so this time round `digit` is no longer a valid alternative: clearly the number has come to
@@ -138,7 +138,7 @@ expressions.p.parse("5d")
   unexpected "d"
   expected "*", "+", "-", comment, digit, end of input, or whitespace
   >5d
-  > ^
+    ^
 ```
 
 Nice! So, if you compare the two, you'll notice that `"/*"` and `"//"` both disappeared from the
@@ -167,7 +167,7 @@ expressions.p.parse("5d")
   unexpected "d"
   expected "*", "+", "-", digit, or end of input
   >5d
-  > ^
+    ^
 ```
 
 Great! The `hide` combinator has removed the information from the error message, and now it's
@@ -179,7 +179,7 @@ expressions.p.parse("5/*")
   unexpected end of input
   expected "*/" or any character
   >5/*
-  >   ^
+      ^
 ```
 
 So, as I mentioned earlier, `hide` is just a `label`, and `label` will not relabel something if it
@@ -203,7 +203,7 @@ expressions.p.parse("5/*")
   unexpected end of input
   expected any character or end of comment
   >5/*
-  >   ^
+      ^
 ```
 
 Great! Now let's turn our attention back to expressions and not whitespace.
@@ -217,7 +217,7 @@ expressions.p.parse("d")
   unexpected "d"
   expected "(" or digit
   >d
-  >^
+   ^
 ```
 
 So this time, we can see two possible ways of resolving this error are opening brackets, or a
@@ -237,14 +237,14 @@ expressions.p.parse("d")
   unexpected "d"
   expected "(" or number
   >d
-  >^
+   ^
 
 expressions.p.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", digit, or end of input
   >5x
-  > ^
+    ^
 ```
 
 But notice in the second error message, again we have been given `digit` and not `number` as our
@@ -269,7 +269,7 @@ expressions.p.parse("5x")
   unexpected "x"
   expected "*", "+", "-", end of input, or end of number
   >5x
-  > ^
+    ^
 ```
 
 ### Merging multiple labels
@@ -295,14 +295,14 @@ expressions.p.parse("5x")
   unexpected "x"
   expected end of input, end of number, or operator
   >5x
-  > ^
+    ^
 
 expressions.p.parse( 67 + )
 (line 1, column 7):
   unexpected end of input
   expected "(" or number
   > 67 +
-  >      ^
+         ^
 ```
 
 Great! Now obviously you could take this even further and make `"("` become `opening parenthesis`
@@ -329,7 +329,7 @@ expressions.p.parse("")
   unexpected end of input
   expected expression
   >
-  >^
+   ^
 ```
 
 What use is that to anybody? The same idea applies to statements, and various other abstract
@@ -424,21 +424,21 @@ stringLiteral.parse("")
   unexpected end of input
   expected string
   >
-  >^
+   ^
 
 stringLiteral.parse("\"")
 (line 1, column 2):
   unexpected end of input
   expected end of string, escape character, or string character
   >"
-  > ^
+    ^
 
 stringLiteral.parse("\"\\a")
 (line 1, column 3):
   unexpected "a"
   expected """, "\", "n", or "t"
   >"\a
-  >  ^
+     ^
 ```
 
 So, for the first two cases, the error message performs quite well. But the last message is a bit
@@ -450,7 +450,7 @@ slightly clearer name, which would result in something like:
   unexpected "a"
   expected \", \\, \n, or \t
   >"\a
-  >  ^
+     ^
 ```
 
 This is _better_, but a bit misleading, we don't expect a `\`! Now, you could instead opt to remove
@@ -470,7 +470,7 @@ Which would yield
   unexpected "a"
   expected end of escape sequence
   >"\a
-  >  ^
+     ^
 ```
 
 This is a bit more helpful, in that it does provide a good name to what we expected. But at the same
@@ -495,7 +495,7 @@ new error message is:
   expected end of escape sequence
   valid escape sequences include \n, \t, \", or \\
   >"\a
-  >  ^
+     ^
 ```
 
 This time, we keep the name of the expected token clear and concise, but we _also_ help the user to

@@ -126,7 +126,7 @@ val identifier =
                 }
             //}
         }
-    }//.label("identifier")
+    }.label("identifier")
 ```
 
 I've removed the `amend`, so we can see what happens:
@@ -147,13 +147,12 @@ the reason. But what about when the `amend` is there:
 (lexer.identifier <|> "then").parse("abc")
 (line 1, column 1):
   unexpected "abc"
-  expected "then" or digit
+  expected "then" or identifier
   >abc
    ^
 ```
 
-This is right at all! If the label wasn't commented out then this would be ok (in practice it
-wouldn't be), but even if we overlook the expected digit in column 1, the error has backed out with
+This is right at all! The error has backed out with
 no indication of what happened. This is where `entrench` comes in. This combinator is found inside
 an `amend` and blocks its effect. In our case, we want to protect the errors from within the first
 part of the parser, and amend those from the `filterOut` only:
@@ -169,7 +168,7 @@ val identifier =
                 }
             }
         }
-    }//.label("identifier")
+    }.label("identifier")
 ```
 
 Now that the first part has been entrenched, the amendment to the message will be prevented:
@@ -230,6 +229,383 @@ We also don't need to change the commital parser, since it knows there must have
 get to that point anyway. Again though, this is not the best practice to do: if `amend` and
 `entrench` get the job done, I would advise using them!
 
-## Using `unexpected` to refine messages
+## Using `unexpected` and `fail` to refine messages
+The `unexpected` combinator is a simple combinator, but one that is difficult to apply in practice.
+At it's core, it fails, but adjusts the unexpected message within the error. Let's take a look:
+
+```
+unexpected("something").label("something else").parse("a")
+(line 1, column 1):
+  unexpected something
+  expected something else
+  >a
+   ^
+```
+
+The `fail` combinator, however, destroys the _entire_ message. Instead you can list out a bunch of
+lines that should make up the body of the message (these merge if two paths both result in a "fancy"
+error). Error messages from `fail` take precedence over any other error messages. Here it is:
+
+```
+fail("something", "something else").label("nothing happens").explain("nothing at all").parse("a")
+(line 1, column 1):
+  something
+  something else
+  >a
+   ^
+```
+
+On their own, it's quite hard to see how they can be useful! The key is to recognise that they can be
+used in conjunction with other combinators. Before we do that though, I want to illustrate that
+there is a form of `unexpected` that exists as a method:
+
+```
+anyChar.unexpected(c => s"character $c").parse("a")
+(line 1, column 2):
+  unexpected character a
+  >a
+    ^
+```
+
+And `!` exists for `fail`:
+
+```
+(anyChar ! (c => s"character $c is illegal for some reason")).parse("a")
+(line 1, column 2):
+  character a is illegal for some reason
+  >a
+    ^
+```
+
+This variant can use the result of the parser it is attached to in order to generate the unexpected
+message.
+
+### Using `amend` or `lookAhead`
+The easiest way to start using `unexpected` or `fail` is by using the two tools we've seen so far. The
+pattern is to use it to produce predicative errors. This is where you can anticipate common syntax
+issues with a language or format and produce a specialised error to help with them. The idea is to use
+them when other alternatives have failed: this gives the parser the chance to collect up the expected
+items that would help to resolve the error.
+
+For this section I'm going to create a new parser for a small interpreter. It supports conditionals,
+assignment, arithmetic, and boolean expressions; variables must be integers. Our parser is actually
+going to build an interpreter for the program it parses, which is defined as follows:
+
+```scala
+object eval {
+    import scala.collection.mutable
+    import scala.annotation.tailrec
+    type Context = mutable.Map[String, Int]
+    type Eval[A] = Context => Either[String, A]
+
+    def number(x: Int): Eval[Int] = _ => Right(x)
+    def bool(b: Boolean): Eval[Boolean] = _ => Right(b)
+
+    def negate(x: Eval[Int]): Eval[Int] = ctx => x(ctx).map(0 - _)
+    def add(x: Eval[Int], y: Eval[Int]): Eval[Int] = ctx =>
+        for (n <- x(ctx); m <- y(ctx)) yield n + m
+    def sub(x: Eval[Int], y: Eval[Int]): Eval[Int] = ctx =>
+        for (n <- x(ctx); m <- y(ctx)) yield n - m
+    def mul(x: Eval[Int], y: Eval[Int]): Eval[Int] = ctx =>
+        for (n <- x(ctx); m <- y(ctx)) yield n * m
+
+    def less(x: Eval[Int])(y: Eval[Int]): Eval[Boolean] = ctx =>
+        for (n <- x(ctx); m <- y(ctx)) yield n < m
+    def equal(x: Eval[Int])(y: Eval[Int]): Eval[Boolean] = ctx =>
+        for (n <- x(ctx); m <- y(ctx)) yield n == m
+
+    def and(x: Eval[Boolean], y: Eval[Boolean]): Eval[Boolean] =
+        cond(x, y, bool(false))
+    def or(x: Eval[Boolean], y: Eval[Boolean]): Eval[Boolean] =
+        cond(x, bool(true), y)
+    def not(x: Eval[Boolean]): Eval[Boolean] = ctx =>
+        x(ctx).map(!_)
+
+    def ask(v: String): Eval[Int] = ctx =>
+        ctx.get(v).toRight(s"variable $v out of scope")
+    def store(v: String, x: Eval[Int]): Eval[Unit] = ctx =>
+        for (n <- x(ctx)) yield ctx += (v -> n)
+
+    def cond[A](b: Eval[Boolean], t: Eval[A], e: Eval[A]): Eval[A] = ctx =>
+        b(ctx).flatMap(b => if (b) t(ctx) else e(ctx))
+
+    @tailrec def sequence(actions: List[Eval[Unit]], ctx: Context): Either[String, Unit] = actions match {
+        case Nil => Right(())
+        case action::actions => action(ctx) match {
+            case Right(_) => sequence(actions, ctx)
+            case msg => msg
+        }
+    }
+}
+```
+
+Nothing too fancy here, but we can write an expression like `store("x", add(number(5), ask(v)))(mutable.Map("v" -> 3))` and our map would contain `"x" -> 8` afterwards. We'll be using the same `lexer` as
+we've been accustomed to recently (with some extra keywords and operators), so let's see what the parser is like:
+
+```scala
+object interpreter {
+    import lexer.implicits.implicitLexeme
+    import lexer.{number, identifier, topLevel}
+    import eval._
+    import parsley.implicits.lift.{Lift2, Lift3}
+    import parsley.Result
+
+    def apply(input: String)(ctx: Map[String, Int]): Either[String, Map[String, Int]] = {
+      import scala.collection.mutable
+      val ctx_ = mutable.Map(ctx.toSeq: _*)
+      for {
+        prog <- parser.parse(input).toEither
+        _ <- prog(ctx_)
+      } yield ctx_.toMap
+    }
+
+    private lazy val atom: Parsley[Eval[Int]] = "(" *> expr <* ")" <|> number.map(eval.number) <|> identifier.map(ask)
+    private lazy val expr = precedence[Eval[Int]](atom)(
+        Ops(Prefix)("negate" #> negate),
+        Ops(InfixL)("*" #> mul),
+        Ops(InfixL)("+" #> add, "-" #> sub))
+
+    private lazy val blit: Parsley[Eval[Boolean]] = "true" #> bool(true) <|> "false" #> bool(false)
+    private lazy val comp: Parsley[Eval[Boolean]] = (expr <**> ("<" #> (less _) <|> "==" #> (equal _))) <*> expr
+    private lazy val btom: Parsley[Eval[Boolean]] = "(" *> pred <* ")" <|> blit <|> comp
+    private lazy val pred = precedence[Eval[Boolean]](btom)(
+        Ops(Prefix)("not" #> not),
+        Ops(InfixR)("&&" #> and),
+        Ops(InfixR)("||" #> or))
+
+    private def braces[A](p: =>Parsley[A]) = "{" *> p <* "}"
+
+    private lazy val asgnStmt: Parsley[Eval[Unit]] = (store _).lift(identifier, "=" *> expr)
+    private lazy val ifStmt: Parsley[Eval[Unit]] = (cond[Unit] _).lift("if" *> pred, braces(stmts), "else" *> braces(stmts))
+    private lazy val stmt: Parsley[Eval[Unit]] = asgnStmt <|> ifStmt
+    private lazy val stmts: Parsley[Eval[Unit]] = sepEndBy(stmt, ";").map((sequence _).curried)
+
+    val parser = topLevel(stmts)
+}
+```
+
+I'm not going to say too much about this, since all of the ideas have been covered in previous pages
+(and the Haskell example!). Let's run an example through it and get used to the syntax:
+
+```scala
+interpreter(
+    """x = 7;
+      |if x < v && 5 < v {
+      |  y = 1
+      |}
+      |else {
+      |  y = 0
+      |};
+      |x = 0
+    """.stripMargin)(Map("v" -> 8))
+Right(Map(v -> 8, x -> 0, y -> 1))
+```
+
+The `|`s here are being used by Scala's `stripMargin` method to remove the leading whitespace on our
+multi-line strings. We can see that the syntax of this language makes use of semi-colons for
+delimiting, and `if` statements require a semi-colon after the `else`. In addition, no parentheses
+are required for the `if`, but braces are mandated. This syntax is a little unorthodox, which is
+great for us because it'll give us a lot of opportunities to test out our new tools! I've neglected
+to add any `.label`s or `.explain`s here, but obviously there are plenty of opportunities.
+
+Let's start by seeing what happens if we accidentally write a `;` before an `else`:
+```
+interpreter(
+    """if true {};
+      |else {}
+    """.stripMargin)(Map.empty)
+(line 1, column 11):
+  unexpected ";"
+  expected else
+  >if true {};
+             ^
+  >else {}
+```
+
+This is what we'd expect, since at this point we'd expect an `else`. We could detail this issue for
+the user with an `.explain`, and explain that semi-colons are not something that work in this
+position:
+
+```scala
+private lazy val ifStmt: Parsley[Eval[Unit]] =
+    (cond[Unit] _).lift(
+        "if" *> pred, braces(stmts),
+        "else".explain("semi-colons cannot be written after ifs") *> braces(stmts))
+```
+
+What effect will this have?
+
+```
+(line 1, column 11):
+  unexpected ";"
+  expected else
+  semi-colons cannot be written after ifs
+  >if true {};
+             ^
+  >else {}
+```
+
+Ok, this is better! But what if I wrote something else there instead?
+
+```
+(line 1, column 11):
+  unexpected "a"
+  expected else
+  semi-colons cannot be written after ifs
+  >if true {}a
+             ^
+  >else {}
+```
+
+Ah, right, not so good anymore. We could go back and make the `explain` a bit more general, of course,
+but that means we've lost out on the helpful prompt to the user about our language's syntax. So, what
+can we do here? This is where `unexpected` comes in, along with `amend`:
+
+```scala
+private lazy val ifStmt: Parsley[Eval[Unit]] =
+    (cond[Unit] _).lift(
+        "if" *> pred, braces(stmts),
+        ("else" <|>
+        amend(';'.hide *> unexpected("semi-colon").explain("semi-colons cannot be written between `if` and `else`")))
+        *> braces(stmts))
+```
+
+Here, if we can't read an `else`, we immediately try and read a semi-colon (and be sure to hide it,
+otherwise we might see `expected else or ";"`). If we succeed, then we fail with an `unexpected` and
+use `explain` to add our reason back in. Without `amend`, the error message would point _after_ the
+semi-colon and not _at_ the semi-colon.
+
+With this we have:
+
+```
+(line 1, column 11):
+  unexpected "a"
+  expected else
+  >if true {}a
+             ^
+  >else {}
+
+(line 1, column 11):
+  unexpected semi-colon
+  expected else
+  semi-colons cannot be written between `if` and `else`
+  >if true {};
+             ^
+  >else {}
+```
+
+This is exactly what we wanted! Note that, if it were important that we could backtrack out of the
+semi-colon, we could use the following instead:
+
+```scala
+lookAhead(';'.hide) *> unexpected("semi-colon").explain("...")
+```
+
+In fact, `lookAhead(p) *> failCombinator` is the same as `attempt(amend(p *> failCombinator)` when
+`p` doesn't fail having consumed input (which `';'` on its own can't).
+
+So, where else can we apply this technique? Let's see what happens if we miss out a closing brace
+
+```
+interpreter(
+    """if true {}
+      |else {""".stripMargin)(Map.empty)
+(line 2, column 7):
+  unexpected end of input
+  expected "}", identifier, or if
+  >if true {}
+  >else {
+         ^
+```
+
+We could, again, give the user a helping hand here, and point out that they have an unclosed
+_something_ that they need to close. Again, we could start by using the `.explain` combinator
+directly, on the `}`. Let's see what effect this will have:
+
+```scala
+private def braces[A](p: =>Parsley[A]) = "{" *> p <* "}".explain("unclosed `if` or `else`")
+```
+
+This will give us the more helpful error:
+
+```
+(line 2, column 7):
+  unexpected end of input
+  expected "}", identifier, or if
+  unclosed `if` or `else`
+  >if true {}
+  >else {
+         ^
+```
+
+This time, adding extra input won't cause a problem, so is this fine? Well, what about this input:
+
+```
+interpreter(
+    """if true {}
+      |else {
+      | x = 7a
+      |}""".stripMargin)(Map.empty)
+
+(line 3, column 7):
+  unexpected "a"
+  expected ";", "}", *, +, -, or digit
+  unclosed `if` or `else`
+  >else {
+  > x = 7a
+         ^
+  >}
+```
+
+Argh! The `else` _is_ closed this time, but since `}` is a valid continuation character we've
+triggered out `explain` message. Again, we can fix this by using our new `amend + unexpected` pattern:
+
+```scala
+private def braces[A](p: =>Parsley[A]) =
+    "{" *> p <* ("}" <|> amend(eof.hide *> unexpected("end of input").explain("unclosed `if` or `else`")))
+```
+
+This time we've latched onto whether or not there is any input left at all. This will work fine!
+
+```
+(line 3, column 7):
+  unexpected "a"
+  expected ";", "}", *, +, -, or digit
+  >else {
+  > x = 7a
+         ^
+  >}
+
+(line 2, column 7):
+  unexpected end of input
+  expected "}", identifier, or if
+  unclosed `if` or `else`
+  >if true {}
+  >else {
+         ^
+```
+
+Perfect 🙂. What now? Well, another area where the user might trip up is thinking that you can
+assign booleans to variable! Let's see what the errors are:
+
+```
+(line 1, column 5):
+  unexpected keyword true
+  expected "(", digit, identifier, or negate
+  >x = true
+       ^
+
+(line 1, column 8):
+  unexpected "<"
+  expected ";", *, +, -, or end of input
+  >x = 10 < 9
+          ^
+```
+
+#### Using `notFollowedBy`
+
+### Context-Sensitivity
 
 ## Using `fail` and `guardAgainst`
+
+## Understanding `ErrorBuilder`
