@@ -9,7 +9,7 @@ Previously, we saw the most basic approach to improving error messages: `.label`
 * `amend` and `entrench` are a pair of combinators that work together to correct the position of
   some error messages. These are quite rare in practice.
 
-This post will cover the use of these combinators and a couple of useful patterns to provide very fine grained error messages. Additionally, I want to introduce the `ErrorBuilder` and `DefaultErrorBuilder` classes that can be used to customise the format of an error message. They can be, at first look, a little intimidating, so I'll illustrate how they work here.
+This post will cover the use of these combinators and a couple of useful patterns to provide very fine grained error messages.
 
 ## Using `amend` and `entrench`
 I'm going to start by introducing this dynamic duo, as they can be very useful in the right
@@ -888,8 +888,90 @@ wrong. It doesn't remove the need for `notFollowedBy` to stop arithmetic express
 the parse "eagerly", but it is slightly more robust with handling edge cases like the brackets. But
 this is so minor that I'm not going to go into it, you can explore it for yourself if you want.
 
-### Context-Sensitivity
-
 ## Using `fail` and `guardAgainst`
+So far, we've seen the use of `filterOut`, `unexpected`, `empty`, `explain`, and `fail`. As
+`filterOut` is to `empty + explain`, `guardAgainst` is to `fail`. The distinction between the two
+is really just the _sort_ of the message or failure we are trying to produce. Something that is
+syntactic and recoverable really should be using `filterOut` and `unexpected`, but something that
+is more a property of the language, or extraneous verification should be using `fail` or
+`guardAgainst`. We might argue that the boolean/int distinction we made in the previous sections
+could have very easily just been modelled using "fancy" errors, since it's not so much a syntactic
+problem as a semantic one. Really, play around with both sorts and see which one you feel fits the
+tone of the error more.
 
-## Understanding `ErrorBuilder`
+### Context-Awareness
+It's interesting to recognise that `filterOut` is a more context-aware version of `filter`. That is
+to say that `filterOut` gets access to the parsed result in order to produce the message, whereas
+`filter` does not. `guardAgainst` is also context-aware. In this last part of the page, I want to
+explore how these combinators are defined, and show something we haven't yet touched upon:
+context-aware combinators.
+
+Generally, there are two sorts of context-aware combinators: the selective, and the monadic
+combinators. Roughly, a selective provides branching behaviour based on the result of a parser:
+this allows it to make combinators like `filter`, conditionals, `when`, `whileP` etc. Selectives are,
+at their core, given by the operation `branch`:
+
+```scala
+def branch[A, B, C](b: =>Parsley[Either[A, B]], l: =>Parsley[A => C], r: =>Parsley[B => C]): Parsley[C]
+def select[A, B](p: =>Parsley[Either[A, B]], q: =>Parsley[A => B]): Parsley[B] = {
+    branch(p, q, pure(identity[B]))
+}
+```
+
+What `branch` does is will execute _one_ of `l` and `r`, but not both, depending on what result `b`
+produces. More traditionally, `select` is the core operation, it only executes `q` if `p` returned
+a `Left`. Using `branch` we can start to implement _some_ context-aware operations: here's a version
+of filter
+
+```scala
+def filter[A](f: A => Boolean, p: =>Parsley[A]) = {
+    select(p.map(x => if (f(x)) Left(()) else Right(x)), empty)
+}
+```
+
+This works by returning a `Left(())` when the predicate fails and therefore executing `empty`.
+The reason I've mentioned the selectives first is that they are _significantly_ cheaper in Parsley
+than the monadic operation `flatMap`. That being said, `flatMap` is strictly more powerful than
+`branch` could ever hope to be and can implement it:
+
+```scala
+def (p: =>Parsley[A]) flatMap[B](f: A => Parsley[B]): Parsley[B]
+def branch[A, B, C](b: =>Parsley[Either[A, B]], l: =>Parsley[A => C], r: =>Parsley[B => C]): Parsley[C] = {
+    b.flatMap {
+        case Left(x) => l <*> pure(x)
+        case Right(y) => r <*> pure(y)
+    }
+}
+```
+
+But easier still it can implement `filter`:
+
+```scala
+def filter[A](f: A => Boolean, p: =>Parsley[A]) = p.flatMap(x => {
+    if (f(x)) pure(x)
+    else empty
+})
+```
+
+So, why am I mentioning it? Well, `guardAgainst` and `filterOut` are both _implementable_ with
+`flatMap` but not `branch`. I say implementable in italics because, in reality, they are primitives
+to avoid the cost of a `flatMap`. But here they _would_ be:
+
+```scala
+def filterOut[A](f: PartialFunction[A, String], p: =>Parsley[A]) = p.flatMap {
+    case x if f.isDefinedAt(x) => empty.explain(f(x))
+    case x => pure(x)
+}
+
+def guardAgainst[A](f: PartialFunction[A, String], p: =>Parsley[A]) = p.flatMap {
+    case x if f.isDefinedAt(x) => fail(f(x))
+    case x => pure(x)
+}
+```
+
+The reason why this is of interest to us is that it gives you the tools you need to implement a
+variant of a filter which uses `unexpected` instead of `empty`, since this isn't currently exposed
+by Parsley. Another good reason to know about `flatMap` is that it gives us a taste of how to
+introduce much more powerful error messages based on contextual information. When we come to do
+context-sensitive parsers in the final part of this series, however, we will be avoiding `flatMap` in
+favour of using _registers_ and selectives.
