@@ -152,7 +152,7 @@ the reason. But what about when the `amend` is there:
    ^
 ```
 
-This is right at all! The error has backed out with
+This isn't right at all! The error has backed out with
 no indication of what happened. This is where `entrench` comes in. This combinator is found inside
 an `amend` and blocks its effect. In our case, we want to protect the errors from within the first
 part of the parser, and amend those from the `filterOut` only:
@@ -289,7 +289,7 @@ items that would help to resolve the error.
 
 For this section I'm going to create a new parser for a small interpreter. It supports conditionals,
 assignment, arithmetic, and boolean expressions; variables must be integers. Our parser is actually
-going to build an interpreter for the program it parses, which is defined as follows:
+going to build an interpreter for the program it parses (just for variety), which is defined as follows:
 
 ```scala
 object eval {
@@ -616,7 +616,7 @@ we will structure the message. Let's try both and abstract it into a new combina
 
 ```scala
 private def noBoolCheck(reason: String): Parsley[Nothing] = {
-    ("true" <|> "false" <|> "not") *>
+    ("true" <|> "false" <|> "not").hide *>
         unexpected("boolean expression")
         .label("arithmetic expression")
         .explain(reason)
@@ -793,7 +793,7 @@ the error message! So, let's see what the effect of the error will be:
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
         (store _).lift(identifier,
                        "=" *> amend((expr <* noCompCheck("booleans cannot be assigned to variables")) <|>
-                                             noBoolCheck("booleans cannot be assigned to variables")))
+                                     noBoolCheck("booleans cannot be assigned to variables")))
 ```
 ```
 (line 1, column 5):
@@ -826,7 +826,7 @@ the hints from the expression, or we can add an entrench and see what effect it 
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
         (store _).lift(identifier,
                        "=" *> amend((expr <* entrench(noCompCheck("booleans cannot be assigned to variables"))) <|>
-                                             noBoolCheck("booleans cannot be assigned to variables")))
+                                     noBoolCheck("booleans cannot be assigned to variables")))
 ```
 ```
 (line 1, column 8):
