@@ -367,7 +367,7 @@ object interpreter {
 
     private lazy val blit: Parsley[Eval[Boolean]] = "true" #> bool(true) <|> "false" #> bool(false)
     private lazy val comp: Parsley[Eval[Boolean]] = (expr <**> ("<" #> (less _) <|> "==" #> (equal _))) <*> expr
-    private lazy val btom: Parsley[Eval[Boolean]] = "(" *> pred <* ")" <|> blit <|> comp
+    private lazy val btom: Parsley[Eval[Boolean]] = attempt("(" *> pred) <* ")" <|> blit <|> comp
     private lazy val pred = precedence[Eval[Boolean]](btom)(
         Ops(Prefix)("not" #> not),
         Ops(InfixR)("&&" #> and),
@@ -600,9 +600,293 @@ assign booleans to variable! Let's see what the errors are:
   expected ";", *, +, -, or end of input
   >x = 10 < 9
           ^
+
+(line 1, column 5):
+  unexpected keyword not
+  expected "(", digit, identifier, or negate
+  >x = not true
+       ^
 ```
 
+Now, there is a cheap way of dealing with this and an expensive one. Let's start cheap and see what
+needs to be done and how effective it is. The first thing we can recognise is that we can special
+case `not`, `true`, and `false` using the same strategy as before. We can either choose to attach
+this to `expr` or to the `assign` itself (or indeed both!), the choice of which will change how
+we will structure the message. Let's try both and abstract it into a new combinator:
+
+```scala
+private def noBoolCheck(reason: String): Parsley[Nothing] = {
+    ("true" <|> "false" <|> "not") *>
+        unexpected("boolean expression")
+        .label("arithmetic expression")
+        .explain(reason)
+}
+```
+
+Now, we can add this to both places (I've omited an `amend` from the combinator itself for reasons we'll see) as follows:
+
+```scala
+private lazy val expr = precedence[Eval[Int]](atom)(
+    Ops(Prefix)("negate" #> negate),
+    Ops(InfixL)("*" #> mul),
+    Ops(InfixL)("+" #> add, "-" #> sub)) <|> amend(noBoolCheck("booleans cannot be integers"))
+```
+
+Let's try this as a first attempt, this doesn't perfectly address our assignment problem yet, but
+it will be helpful to see what the effects of it are:
+
+```
+(line 1, column 5):
+  unexpected keyword true
+  expected "(", arithmetic expression, digit, identifier, or negate
+  booleans cannot be integers
+  >x = true
+       ^
+```
+
+Hmm, it looks like the error from the check and the `expr` itself were merged: of course they would
+be, since they happened at the same offset. This means the labels are merged, and the message appears
+but the unexpected message isn't what we were after. Well, the problem is that when two unexpected
+messages are merged, it happens with the following scheme:
+
+* "raw" messages take the longest
+* "custom" messages take priority over "raw", and the first is taken
+* "end of input" messages take priority over "custom" and "raw"
+
+So, since both errors produce a "custom" unexpected error, the `expr` proper took the priority: not
+quite what we wanted. Perhaps a natural reaction to learning this is to reverse their ordering...
+
+```scala
+private lazy val expr = attempt(amend(noBoolCheck("booleans cannot be integers"))) <|> precedence[Eval[Int]](atom)(
+    Ops(Prefix)("negate" #> negate),
+    Ops(InfixL)("*" #> mul),
+    Ops(InfixL)("+" #> add, "-" #> sub))
+```
+
+This would yield:
+
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected "(", arithmetic expression, digit, identifier, or negate
+  booleans cannot be integers
+  >x = true
+       ^
+```
+
+But, annoyingly, this creates backtracking! Also, the labels are still merged: this isn't so much
+a problem, since we could add the label to the expr too and eliminate it. But really, the backtracking
+is the annoying bit; the idea behind this pattern is to identify user mistake only when we've
+exhausted the other options, keeping performance good. Now, it's a good time to apply our previous
+trick:
+
+```scala
+private lazy val expr = amend(entrench(precedence[Eval[Int]](atom)(
+    Ops(Prefix)("negate" #> negate),
+    Ops(InfixL)("*" #> mul),
+    Ops(InfixL)("+" #> add, "-" #> sub))) <|> noBoolCheck("booleans cannot be integers"))
+```
+
+And this gives:
+
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected arithmetic expression
+  booleans cannot be integers
+  >x = true
+       ^
+```
+
+Perfect! Let's reinforce our understanding of why this works like it does:
+
+1. First we issue an instruction to amend any final error message that arises from `expr`
+2. We try reading an expression, being ensure to protect it against the amendment
+3. Suppose we fail to read an expression: if no input was consumed, it's likely that we've hit one
+   of the boolean keywords. The error occured at column 5.
+4. With no input consumed we can try our bool check, and we _will_ consume input doing this: up to
+   column 9
+5. The two errors are merged, with the second error at column 9 taking precedence.
+6. The `amend` sets the column back to 5.
+
+This is a really nice trick to give you control over which errors should make the final cut. It's
+well worth really understanding why this worked out as it did. In the future, we'll have a new
+debug combinator to help illustrate this (and I'll change this page to suit).
+
+Right, so now to tackle the other place where the boolean check can occur. This will require us to
+mark our first `noBoolCheck` with an `attempt` to allow us to perform a second (again, we want to
+delay it as long as possible). We could, of course, more the `noBoolCheck` somewhere else so that
+exactly one dominates each use site, but when this is a "last resort" mechanism, it doesn't make
+much of a difference.
+
+```scala
+private lazy val asgnStmt: Parsley[Eval[Unit]] =
+    (store _).lift(identifier,
+                   "=" *> (expr <|> amend(noBoolCheck("booleans cannot be assigned to variables"))))
+```
+
+With this in place (and the aforementioned `attempt`) we get an error like:
+
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected arithmetic expression
+  booleans cannot be assigned to variables
+  booleans cannot be integers
+  >x = true
+       ^
+```
+
+This looks fine as it is, but if we wanted to prevent the noise of the second reason, we could use
+the `amend` trick once again (remember that `entrench` will hold fast against any number of `amend`s
+so don't worry about the `expr` error proper):
+
+```scala
+private lazy val asgnStmt: Parsley[Eval[Unit]] =
+    (store _).lift(identifier,
+                   "=" *> amend(expr <|> noBoolCheck("booleans cannot be assigned to variables")))
+```
+
+Giving us the alternative:
+
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected arithmetic expression
+  booleans cannot be assigned to variables
+  >x = true
+       ^
+```
+
+Again, we got this following the steps I outlined previously. So, we've cracked the _leading_ edge
+of the booleans, but we are still no closer to managing to deal with `<`, `==`. These
+are significantly trickier to handle with our current approach, because they occur _after_ some input
+has already been read. We would need to insert them as alternatives at every point where they could be
+"valid" predictions. This is far from ideal. Note that we don't really need to worry about `&&` and
+`||`, since we are going to have to have already found one of `<`, `==`, `not`, `true`, or `false`
+before we reach it _anyway_.
+
 #### Using `notFollowedBy`
+Fortunately for us, our `lookAhead/amend` with `<|>` has a cousin: `notFollowedBy` with `<*`. We've
+even seen a variant of this when we handled `keyword` not ending in a letter. Using this, we can
+capture the problem much closer to the expression (or indeed the assingment). This comes at a cost,
+however: `notFollowedBy` has no custom `unexpected` message, and it will not progress further in the
+parser to collect labels so, if we want them, we have to figure them out ourselves! Let's abstract this
+into another handy combinator:
+
+```scala
+private def labels(ls: String*) = choice(ls.map(empty.label(_)): _*)
+
+private def noCompCheck(reason: String): Parsley[Unit] = {
+    notFollowedBy(oneOf('<', '=')).explain(reason) <|> unexpected("boolean expression") <|> labels("+", "*", "-", "end of input", "\";\"")
+}
+```
+
+This is fairly interesting in an of itself: by combining the `notFollowedBy`, which does the payload
+of the work with `unexpected` and a bunch of `empty.label`, we can recover the same shape of error
+message that we would have had before. Of course, we had to go and find these alternatives ourselves
+from the version of the parser without the check. We could side step this by using the `arithmetic
+expression` label if we wished, but we only want to apply that if we don't consume any input within
+the error message! So, let's see what the effect of the error will be:
+
+```scala
+private lazy val asgnStmt: Parsley[Eval[Unit]] =
+        (store _).lift(identifier,
+                       "=" *> amend((expr <* noCompCheck("booleans cannot be assigned to variables")) <|>
+                                             noBoolCheck("booleans cannot be assigned to variables")))
+```
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected ";", *, +, -, or end of input
+  booleans cannot be assigned to variables
+  >x = 10 < 9
+       ^
+```
+
+Well, it's worked properly, however notice that the labels are all incorrect as we have indeed been
+reset by the amend. Let's see what happens, however, if we add an arithmetic label to the comparison
+check:
+
+```
+(line 1, column 5):
+  unexpected boolean expression
+  expected *, +, -, or arithmetic expression
+  booleans cannot be assigned to variables
+  >x = 10 < 9
+       ^
+```
+
+Oh no! Unfortunately here, the error failed having consumed no input, so the "hints" from expression
+are still valid. This is annoying for sure. There are two ways we can handle this, the first would
+be to use `notFollowedBy(...) <|> fail(...)` to create a custom message that would certainly override
+the hints from the expression, or we can add an entrench and see what effect it has:
+
+```scala
+private lazy val asgnStmt: Parsley[Eval[Unit]] =
+        (store _).lift(identifier,
+                       "=" *> amend((expr <* entrench(noCompCheck("booleans cannot be assigned to variables"))) <|>
+                                             noBoolCheck("booleans cannot be assigned to variables")))
+```
+```
+(line 1, column 8):
+  unexpected boolean expression
+  expected ";", *, +, -, or end of input
+  booleans cannot be assigned to variables
+  >x = 10 < 9
+          ^
+```
+
+The other place we can add it would be ideally inside the brackets of `atom`, since if we put them
+at the end of `expr` itself, it would likely supercede the message we put in `asgnStmt` because it
+has been entrenched:
+
+```scala
+private lazy val atom: Parsley[Eval[Int]] =
+    "(" *> expr <* entrench(noCompCheck("booleans cannot be integers")) <* ")" <|>
+    number.map(eval.number) <|>
+    identifier.map(ask)
+```
+
+In all, this gives us the errors:
+
+```
+(line 1, column 9):
+  unexpected boolean expression
+  expected ";", *, +, -, or end of input
+  booleans cannot be integers
+  >x = (10 < 9) + 7
+           ^
+(line 1, column 8):
+  unexpected boolean expression
+  expected ";", *, +, -, or end of input
+  booleans cannot be assigned to variables
+  >x = 10 < 9
+          ^
+
+(line 1, column 6):
+  unexpected boolean expression
+  expected arithmetic expression
+  booleans cannot be integers
+  >x = (true) && false
+        ^
+
+(line 1, column 5):
+  unexpected boolean expression
+  expected arithmetic expression
+  booleans cannot be assigned to variables
+  >x = true
+       ^
+```
+
+These all look pretty good! The only little niggle here is that the cursor is at column 6 in the
+bracket example. I mentioned earlier there is a more expensive way of addressing this: essentially
+we would try and parse a complete `pred` _first_ and then use `fail` to create the message. This
+would override any errors that happened at the same offset from `expr` itself, removing any noise.
+This is more expensive as it must parse an entire predicate potentially backtracking if it goes
+wrong. It doesn't remove the need for `notFollowedBy` to stop arithmetic expressions from terminating
+the parse "eagerly", but it is slightly more robust with handling edge cases like the brackets. But
+this is so minor that I'm not going to go into it, you can explore it for yourself if you want.
 
 ### Context-Sensitivity
 
