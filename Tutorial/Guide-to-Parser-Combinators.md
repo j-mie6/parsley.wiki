@@ -111,7 +111,7 @@ and design of a (simplified) Haskell parser with the tools we've accrued so far.
 this will help consolidate everything you've been shown by putting it all into practice, there
 is still a big chunk of the story missing: error messages.
 
-#### Customising Error Messages (_introduces_ `label` _and_ `explain`)
+#### Customising Error Messages (_introduces_ `label`, `explain`, _and_ `ErrorBuilder`)
 With the mechanics of writing parsers that can _succeed_ out of the way, it's about time to
 learn about how to improve error messages that _failing_ parsers produce. By default, the error
 messages, whilst not _bad_, aren't nearly as they could be. The `Lexer` class does help with
@@ -119,6 +119,10 @@ this for lexemes at least, but that doesn't mean all the work is done: especiall
 grammar, or for times when `Lexer` was a no-go. Writing good error messages is an art-form, and
 so this page takes a more subjective look at the process. For most people, this is just about as
 far as you'd need to go.
+
+The second part of this post explains how to use the `ErrorBuilder` mechanism in Parsley to
+customise the format of error messages, or even change what type they have. This can be particularly
+useful for unit-testing or for standardising parser error messages as part of a larger compiler.
 
 #### Advanced Error Messages (_introduces_ `unexpected` _and_ `fail`)
 The combinators introduced in the previous page are already pretty good! But there are still
@@ -159,4 +163,6 @@ demonstrating how to use them to implement combinators for managing indentation-
 workloads in a clean and effective way.
 
 #### _Interlude 3_: Supporting the Haskell Offside Rule
-As the final act of this series, the last "interlude" (by this point just a finale) takes the combinators built up in the previous page to add the off-side rule to the Haskell parser: this is the essence of Haskell's indentation-sensitive syntax.
+As the final act of this series, the last "interlude" (by this point just a finale) takes the
+combinators built up in the previous page to add the off-side rule to the Haskell parser: this is
+the essence of Haskell's indentation-sensitive syntax.

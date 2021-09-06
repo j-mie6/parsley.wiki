@@ -605,7 +605,7 @@ it works is that a concrete `ErrorBuilder` has to be provided to the `.parse` me
 and when the parser has finished failing, the builder is used to construct the final error message,
 converting the internal representation that Parsley uses into the desired output specified by the
 builder: you can think of it like a conversation. The internals of Parsley take a portion of the
-information it has, and talks the builder how to format it into another intermediate form; it then
+information it has, and talks to the builder how to format it into another intermediate form; it then
 will feed this new information into another method of the builder after possibly more collection.
 To allow all of this plumbing to be fed together and maintain maximum flexiblity to the user, the
 builder makes use of "associated types". Let's take a look at the definition of `ErrorBuilder` without
@@ -660,7 +660,7 @@ trait ErrorBuilder[Err] {
 Hopefully, you can start to see how this might be structured:
 
 * To get a `Position` value for the final error message, the line and column information is fed
-  _straight_ from the parser into the `pos` method, which can then hand back the "formatted" position
+  _straight_ from the parser into the `pos` method, which can then hand back the "formatted" position.
 * To get the `Source` name, the filename (if it exists!) is fed into the `source` method, which can
   then be fed into `format` by the internals of Parsley.
 * To collect up all the `ErrorInfoLines` there are two possible approaches depending on whether the
@@ -823,7 +823,7 @@ This allows us to resolve a few more types: we know `LineInfo = Unit` already, s
 the _other_ arguments of these methods line up to the constructors:
 
 ```scala
-def        vanillaError(unexpected: UnexpectedLine,        expected: ExpectedLine,        reasons: Messages):           TestErrorLines
+def        vanillaError(unexpected: UnexpectedLine,        expected:  ExpectedLine,       reasons: Messages):           TestErrorLines
 case class VanillaError(unexpected: Option[TestErrorItem], expecteds: Set[TestErrorItem], reasons: Set[String]) extends TestErrorLines
 
 def        specialisedError(msgs: Messages   ):        TestErrorLines
