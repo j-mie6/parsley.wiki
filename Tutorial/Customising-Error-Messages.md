@@ -992,8 +992,31 @@ So what do errors look like if we are using this new `ErrorBuilder`?
 (line 1, column 5):
   unexpected end of input
   expected "(", "negate", digit, or letter
+  '-' is a binary operator
   >3+4-
        ^
+
+=====>
+
+builder.format (
+    builder.pos(1, 5),
+    builder.source(None),
+    builder.vanillaError (
+        builder.unexpected(Some(builder.endOfInput)),
+        builder.expected (
+            builder.combineExpectedItems(Set (
+                builder.raw("("),
+                builder.raw("negate"),
+                builder.named("digit"),
+                builder.named("letter")
+            ))
+        ),
+        builder.combineMessages(List(
+            builder.reason("'-' is a binary operator")
+        )),
+        builder.lineInfo("3+4-", Nil, Nil, 5)
+    )
+)
 
 =====>
 
@@ -1003,7 +1026,8 @@ TestError((1, 5),
         Set(TestRaw("("),
             TestRaw("negate"),
             TestNamed("digit"),
-            TestNamed("letter"))))
+            TestNamed("letter")),
+        Set("'-' is a binary operator")))
 ```
 
 Cool! Hopefully seeing these examples side-by-side helps settle any last issues you have.
