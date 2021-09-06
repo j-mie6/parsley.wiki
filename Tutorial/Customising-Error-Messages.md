@@ -571,7 +571,7 @@ of them:
 │                  source  │                │                           │
 │                     │    │   line       col                           │
 │                     ▼    │     │         │                            │
-│                  ─────── │     ▼         ▼                            │
+│                  ┌─────┐ │     ▼         ▼                            │
 │               In foo.txt (line 1, column 5):                          │
 │                                                                       │
 │           ┌───► something went wrong                                  │
