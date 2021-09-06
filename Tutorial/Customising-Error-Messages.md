@@ -541,7 +541,7 @@ of them:
 │                  source  │                │                           │
 │                     │    │   line      col│                           │
 │                     ▼    │     │         ││                           │
-│                  ┌─────┐ │     ▼         ▼│      end of input         │
+│                  ┌─────┐ │     ▼         ▼│   end of input            │
 │               In foo.txt (line 1, column 5):       │                  │
 │                 ┌─────────────────────┐            │                  │
 │unexpected ─────►│                     │            │  ┌───── expected │
@@ -549,21 +549,18 @@ of them:
 │                 unexpected end of input               ▼               │
 │                 ┌──────────────────────────────────────┐              │
 │                 expected "(", "negate", digit, or letter              │
-│                          │    └──────┘            └────┘ ◄────── named│
-│                          │       ▲                     │              │
+│                          │    └──────┘  └───┘     └────┘ ◄────── named│
+│                          │       ▲        └──────────┘ │              │
 │                          │       │                     │              │
-│                          │       raw                   │              │
+│                          │      raw                    │              │
 │                          └─────────────────┬───────────┘              │
 │                 '-' is a binary operator   │                          │
 │                 └──────────────────────┘   │                          │
-│                                ▲           │                          │
-│                ┌──────┐        │           expected items             │
-│                │>3+4- │        │                                      │
+│                ┌──────┐        ▲           │                          │
+│                │>3+4- │        │           expected items             │
 │                │     ^│        │                                      │
-│                └──────┘        │                                      │
-│                   ▲            │                                      │
-│                   │            │                                      │
-│                   │            └───────────────── reason              │
+│                └──────┘        └───────────────── reason              │
+│                   ▲                                                   │
 │                   │                                                   │
 │                   line info                                           │
 └───────────────────────────────────────────────────────────────────────┘
@@ -582,16 +579,495 @@ of them:
 │ message ──┼───► it looks like a binary operator has no argument       │
 │           │                                                           │
 │           └───► '-' is a binary operator                              │
-│                                                                       │
 │                ┌──────┐                                               │
 │                │>3+4- │                                               │
 │                │     ^│                                               │
 │                └──────┘                                               │
 │                   ▲                                                   │
 │                   │                                                   │
-│                   │                                                   │
-│                   │                                                   │
 │                   line info                                           │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
+As you can see, the content for a specialised error is (ironically) plainer than a vanilla message.
+This means that the errors are much more customisable from the parser side, but it is less rich
+in parser generated information than the vanilla is. Hopefully you can see that both error messages
+still have a _very_ similar shape other than the error info lines themselves. In both cases, and not
+shown by the diagrams, the main contents of the error -- either unexpected, expected, reasons, and
+line info; or messages and line info -- are called "error info lines".
+
+For vanilla errors, notice that the unexpected and expected lines make references to raw, named, and
+end of input: these are collectively known as _items_. The `.label` combinator produces named items,
+the `eof` combinator produces the end of input item, and unlabelled combinators produce raw items.
+
+Together, all these components are referenced (by these names!) by the `ErrorBuilder` trait. The way
+it works is that a concrete `ErrorBuilder` has to be provided to the `.parse` method of a parser,
+and when the parser has finished failing, the builder is used to construct the final error message,
+converting the internal representation that Parsley uses into the desired output specified by the
+builder: you can think of it like a conversation. The internals of Parsley take a portion of the
+information it has, and talks the builder how to format it into another intermediate form; it then
+will feed this new information into another method of the builder after possibly more collection.
+To allow all of this plumbing to be fed together and maintain maximum flexiblity to the user, the
+builder makes use of "associated types". Let's take a look at the definition of `ErrorBuilder` without
+all the sub-formatters to understand what I mean:
+
+```scala
+trait ErrorBuilder[Err] {
+    // This is the top level function which takes all the sub-parts and combines them into the final `Err`
+    def format(pos: Position, source: Source, lines: ErrorInfoLines): Err
+
+    type Position
+    type Source
+    type ErrorInfoLines
+    type ExpectedItems
+    type Messages
+    type UnexpectedLine
+    type ExpectedLine
+    type Message
+    type LineInfo
+    type Item
+    type Raw <: Item
+    type Named <: Item
+    type EndOfInput <: Item
+
+    ...
+}
+```
+
+Wow, that's a lot of types! Essentially, each concrete implementation of this trait must specify
+what each of those types are. This means that the representation of the error is as flexible as
+possible. In the `format` method, you can see that the types `Position`, `Source`, and
+`ErrorInfoLines` are all referenced. Indeed, you can also see these marked on _both_ diagrams: in
+other words, `format` is responsible for the general shape of _both_ types of error message.
+
+To understand how these might come about, let's take a step "into" the formatter to find the sources
+of values for `Position`, `Source`, and `ErrorInfoLines`:
+
+```scala
+trait ErrorBuilder[Err] {
+    ...
+
+    def pos(line: Int, col: Int): Position
+    def source(sourceName: Option[String]): Source
+
+    def vanillaError(unexpected: UnexpectedLine, expected: ExpectedLine, reasons: Messages, line: LineInfo): ErrorInfoLines
+    def specialisedError(msgs: Messages, line: LineInfo): ErrorInfoLines
+
+    ...
+}
+```
+
+Hopefully, you can start to see how this might be structured:
+
+* To get a `Position` value for the final error message, the line and column information is fed
+  _straight_ from the parser into the `pos` method, which can then hand back the "formatted" position
+* To get the `Source` name, the filename (if it exists!) is fed into the `source` method, which can
+  then be fed into `format` by the internals of Parsley.
+* To collect up all the `ErrorInfoLines` there are two possible approaches depending on whether the
+  error is vanilla or specialised. In both cases, the relevant information is passed in and can be
+  "formatted" into whatever `ErrorInfoLines` is: for instance, the default in Parsley has
+  `type ErrorInfoLines = Seq[String]`. Neither of these two methods take raw information from the
+  parser, they have clearly been fed through another part of the formatter, given their types.
+
+I won't continue traversing deeper and deeper into the system, because it's just going to be the
+same idea over and over again. But I will note all the "terminal" methods that do take information
+directly from the parser:
+
+```scala
+trait ErrorBuilder[Err] {
+    ...
+
+    def pos(line: Int, col: Int): Position
+    def source(sourceName: Option[String]): Source
+
+    def reason(reason: String): Message
+    def message(msg: String): Message
+    def lineInfo(line: String, linesBefore: Seq[String], linesAfter: Seq[String], errorPointsAt: Int): LineInfo
+    val numLinesBefore: Int
+    val numLinesAfter: Int
+
+    def raw(item: String): Raw
+    def named(item: String): Named
+    val endOfInput: EndOfInput
+}
+```
+
+The two attributes `numLinesBefore` and `numLinesAfter` are used by the Parsley internals to decide
+how many raw lines of input both before and after the problematic line to provide to `lineInfo`. In
+a pinch, overriding these values from `DefaultErrorBuilder` is a quick way of changing how specific
+your errors are to other lines in the input. All of the other methods in the `ErrorBuilder` will make
+use of the refined results from the methods above.
+
+I hope that, by this point, you have a reasonable idea of how this system all ties together. But, if
+you don't, or you want an example, let's take a look at how Parsley's own unit tests format error
+messages to be easier to pattern match on and test against.
+
+## Example: Unit Tests
+When testing parsers, it is sometimes worth checking that the error messages contain the _correct_
+content. Usually, the order doesn't matter, but the presence or absence of certain items is important.
+This makes `String` the _worst_ possible choice for testing, as order matters and its hard to test
+for inclusion without string spliting and other nasty work. Instead, Parsley opts to build its own
+`TestError` type that strips away the junk and only keeps the important information, without any
+ordering. Let's take a look at it:
+
+```scala
+case class TestError(pos: (Int, Int), lines: TestErrorLines)
+
+sealed trait TestErrorLines
+case class VanillaError(unexpected: Option[TestErrorItem], expecteds: Set[TestErrorItem], reasons: Set[String]) extends TestErrorLines
+case class SpecialisedError(msgs: Set[String]) extends TestErrorLines
+
+sealed trait TestErrorItem
+case class TestRaw(item: String) extends TestErrorItem
+case class TestNamed(item: String) extends TestErrorItem
+case object TestEndOfInput extends TestErrorItem
+```
+
+This type represents the vanilla and specialised errors with separate case classes, and stores the
+position as a pair of ints. All of the error items in the messages are stored in a set to avoid
+ordering issues, and the line info that provides the surrounding input context is not present, as
+it isn't critical to the tests. This is _very_ stripped down, essentially, but gets the job done.
+
+So, how is the builder implemented? Well, we are going to make a subclass that extends `ErrorBuilder[TestError]`
+and proceed from there. We'll start with the stub implementation and fill each in from there:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = ???
+
+    type Position
+    override def pos(line: Int, col: Int): Position = ???
+
+    type Source
+    override def source(sourceName: Option[String]): Source = ???
+
+    type ErrorInfoLines
+    override def vanillaError(unexpected: UnexpectedLine, expected: ExpectedLine, reasons: Messages, line: LineInfo): ErrorInfoLines = ???
+    override def specialisedError(msgs: Messages, line: LineInfo): ErrorInfoLines = ???
+
+    type ExpectedItems
+    override def combineExpectedItems(alts: Set[Item]): ExpectedItems = ???
+
+    type Messages
+    override def combineMessages(alts: Seq[Message]): Messages = ???
+
+    type UnexpectedLine
+    override def unexpected(item: Option[Item]): UnexpectedLine = ???
+    type ExpectedLine
+    override def expected(alts: ExpectedItems): ExpectedLine = ???
+
+    type Message
+    override def reason(reason: String): Message = ???
+    override def message(msg: String): Message = ???
+
+    type LineInfo
+    override def lineInfo(line: String, linesBefore: Seq[String], linesAfter: Seq[String], errorPointsAt: Int): LineInfo = ???
+
+    type Item
+    type Raw <: Item
+    type Named <: Item
+    type EndOfInput <: Item
+    override def raw(item: String): Raw = ???
+    override def named(item: String): Named = ???
+    override val endOfInput: EndOfInput = ???
+}
+```
+
+Right, the first task is to work out what each of the types should be. Let's start by identifying
+the components of the error message we _don't_ need and set their type to `Unit`. This provides a
+trivial implementation of the relevant methods: they just return `()`. The error format we defined
+didn't require any line info, or the source file:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    ...
+
+    type Source = Unit
+    override def source(sourceName: Option[String]): Source = ()
+
+    ...
+
+    type LineInfo = Unit
+    override def lineInfo(line: String, linesBefore: Seq[String], linesAfter: Seq[String], errorPointsAt: Int): LineInfo = ()
+
+    ...
+}
+```
+
+Easy. Now, lets work top down to fill in the rest! The top-most method is `format`, which we know
+needs to return a `TestError`. In this case we are given a `Position`, a `Unit`, and some `ErrorInfoLines`.
+Well, the constructor for `TestError` requires `(Int, Int)` and `TestErrorLines`, so this helps us
+fill in some more types, and the definition of `format` can just invoke the constructor:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = TestError(pos, lines)
+
+    type Position = (Int, Int)
+    override def pos(line: Int, col: Int): Position = ???
+
+    ...
+
+    type ErrorInfoLines = TestErrorLines
+    override def vanillaError(unexpected: UnexpectedLine, expected: ExpectedLine, reasons: Messages, line: LineInfo): ErrorInfoLines = ???
+    override def specialisedError(msgs: Messages, line: LineInfo): ErrorInfoLines = ???
+
+    ...
+}
+```
+
+Right, well, `pos` is easy to define, we need to return `(Int, Int)`, so we just tuple them up.
+The `TestErrorLines` trait has two sub-classes: `VanillaError` and `SpecialisedError`. This means
+that these two constructors will be used in the `vanillaError` and `specialisedError` implementations.
+This allows us to resolve a few more types: we know `LineInfo = Unit` already, so lets compare how
+the _other_ arguments of these methods line up to the constructors:
+
+```scala
+def        vanillaError(unexpected: UnexpectedLine,        expected: ExpectedLine,        reasons: Messages):           TestErrorLines
+case class VanillaError(unexpected: Option[TestErrorItem], expecteds: Set[TestErrorItem], reasons: Set[String]) extends TestErrorLines
+
+def        specialisedError(msgs: Messages   ):        TestErrorLines
+case class SpecialisedError(msgs: Set[String]) extends TestErrorLines
+```
+
+This tells us the following:
+
+```scala
+type UnexpectedLine = Option[TestErrorItem]
+type ExpectedLine = Set[TestErrorItem]
+type Messages = Set[String]
+```
+
+Great, let's fill those types in as well as the, again straightforward, implementation:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    ...
+
+    override def pos(line: Int, col: Int): Position = (line, col)
+
+    ...
+
+    override def vanillaError(unexpected: UnexpectedLine, expected: ExpectedLine, reasons: Messages, line: LineInfo): ErrorInfoLines =
+        VanillaError(unexpected, expected, reasons)
+    override def specialisedError(msgs: Messages, line: LineInfo): ErrorInfoLines = SpecialisedError(msgs)
+
+    ...
+
+    type Messages = Set[String]
+    override def combineMessages(alts: Seq[Message]): Messages = ???
+
+    type UnexpectedLine = Option[TestErrorItem]
+    override def unexpected(item: Option[Item]): UnexpectedLine = ???
+    type ExpectedLine = Set[TestErrorItem]
+    override def expected(alts: ExpectedItems): ExpectedLine = ???
+
+    ...
+}
+```
+
+These three new methods don't have much choice about how to plumb them together. It looks as if
+`Message = String`, so `combineMessages` just needs to convert the sequence of messages into a set.
+The `unexpected` method is converting an `Option[Item]` to an `Option[TestErrorItem]`, so it seems
+like `Item = TestErrorItem` and this is the identity function. In a similar vein `ExpectedItems = Set[TestErrorItem]`
+and this can be the identity function too.
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    override def combineMessages(alts: Seq[Message]): Messages = alts.toSet
+
+    ...
+
+    type ExpectedItems = Set[TestErrorItem]
+    override def combineExpectedItems(alts: Set[Item]): ExpectedItems = ???
+
+    ...
+
+    override def unexpected(item: Option[Item]): UnexpectedLine = item
+    override def expected(alts: ExpectedItems): ExpectedLine = alts
+
+    ...
+
+    type Message = String
+    override def reason(reason: String): Message = ???
+    override def message(msg: String): Message = ???
+
+    ...
+
+    type Item = TestErrorItem
+    type Raw <: Item
+    type Named <: Item
+    type EndOfInput <: Item
+    override def raw(item: String): Raw = ???
+    override def named(item: String): Named = ???
+    override val endOfInput: EndOfInput = ???
+}
+```
+
+This is the final stretch now: we know that, actually `Set[Item] =:= ExpectedItems` already, since
+`ExpectedItems` is a `Set[TestErrorItem]` and `Item = TestErrorItem`, so `combineExpectedItems` is,
+once again, the identity function. This is the case for `reason` and `message` too! Finally, we know
+that `Item = TestErrorItem` and it has three subtypes called `Raw`, `Named`, and `EndOfInput`.
+Happily, `TestErrorItem` has three subtypes called `TestRaw`, `TestNamed`, and `TestEndOfInput`, so
+these will match up nicely! The three relevant methods can just invoke the constructors:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    override def combineExpectedItems(alts: Set[Item]): ExpectedItems = alts
+
+    ...
+
+    override def reason(reason: String): Message = reason
+    override def message(msg: String): Message = msg
+
+    ...
+
+    type Raw = TestRaw
+    type Named = TestNamed
+    type EndOfInput = TestEndOfInput.type
+    override def raw(item: String): Raw = TestRaw(item)
+    override def named(item: String): Named = TestNamed(item)
+    override val endOfInput: EndOfInput = TestEndOfInput
+}
+```
+
+Phew! Let's take a look at the finished result:
+
+```scala
+class TestErrorBuilder extends ErrorBuilder[TestError] {
+    override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = TestError(pos, lines)
+
+    type Position = (Int, Int)
+    override def pos(line: Int, col: Int): Position = (line, col)
+
+    type Source = Unit
+    override def source(sourceName: Option[String]): Source = ()
+
+    type ErrorInfoLines = TestErrorLines
+    override def vanillaError(unexpected: UnexpectedLine, expected: ExpectedLine, reasons: Messages, line: LineInfo): ErrorInfoLines =
+        VanillaError(unexpected, expected, reasons)
+    override def specialisedError(msgs: Messages, line: LineInfo): ErrorInfoLines = SpecialisedError(msgs)
+
+    type ExpectedItems = Set[TestErrorItem]
+    override def combineExpectedItems(alts: Set[Item]): ExpectedItems = alts
+
+    type Messages = Set[String]
+    override def combineMessages(alts: Seq[Message]): Messages = alts.toSet
+
+    type UnexpectedLine = Option[TestErrorItem]
+    override def unexpected(item: Option[Item]): UnexpectedLine = item
+    type ExpectedLine = Set[TestErrorItem]
+    override def expected(alts: ExpectedItems): ExpectedLine = alts
+
+    type Message = String
+    override def reason(reason: String): Message = reason
+    override def message(msg: String): Message = msg
+
+    type LineInfo = Unit
+    override def lineInfo(line: String, linesBefore: Seq[String], linesAfter: Seq[String], errorPointsAt: Int): LineInfo = ()
+
+    type Item = TestErrorItem
+    type Raw = TestRaw
+    type Named = TestNamed
+    type EndOfInput = TestEndOfInput.type
+    override def raw(item: String): Raw = TestRaw(item)
+    override def named(item: String): Named = TestNamed(item)
+    override val endOfInput: EndOfInput = TestEndOfInput
+}
+```
+
+This could be cleaned up a bit by, for instance, setting `type Messages = Set[Message]` etc. Regardless,
+this is a fully working `ErrorBuilder[TestError]`! How do we use it?
+
+Well, we can either define an implicit value like `implicit val eb: ErrorBuilder[TestError] = new TestErrorBuilder`
+and then using `parser.parse` will automatically use that value if its in scope, or we
+can provide one explicitly by writing something like `parser.parse(input)(new TestErrorBuilder)`.
+If there is no `ErrorBuilder` implicitly in scope, Scala is smart enough to go and fetch the one Parsley
+defines, which maps to a `DefaultErrorBuilder <: ErrorBuilder[String]`, which is what we've been
+relying on so far in this wiki.
+
+So what do errors look like if we are using this new `ErrorBuilder`?
+
+```scala
+(line 1, column 5):
+  unexpected end of input
+  expected "(", "negate", digit, or letter
+  >3+4-
+       ^
+
+=====>
+
+TestError((1, 5),
+    VanillaError(
+        Some(TestEndOfInput),
+        Set(TestRaw("("),
+            TestRaw("negate"),
+            TestNamed("digit"),
+            TestNamed("letter"))))
+```
+
+Cool! Hopefully seeing these examples side-by-side helps settle any last issues you have.
+
+## Revisions
+As one final note on this subject, I want to point out that the discussion above was tailored at
+Parsley 3, using `revisions.Revision2`. What on earth is `revisions.Revision2`?! It's a little trick
+I can use to ensure that backwards compatibility is preserved when I add or even change a part of the
+`ErrorBuilder` API. Normally, when I add a combinator, this results in a _minor_ change (say 3.0 to 3.1)
+to Parsley's API. When I change a combinator, or even remove one, that counts as a _major_ change (say 3 to 4):
+these are _rare_ as they cause disruption to the users of the library. The problem is that even adding
+a method to the `ErrorBuilder` API breaks existing user code, and counts as a _major_ change! I didn't
+particularly like this idea, because I can't make essential changes without constantly bumping the major
+versions. The good news is that I have a fix for this: revisions. If you want to be immune to any
+changes that I introduce via a minor bump that affect the `ErrorBuilder` API, you should "mix-in"
+the current highest revision trait from `parsley.errors.revisions`. For example, if you made your
+builder when `parsley-3.0.0` was released, if you had written
+`class MyBuilder extends ErrorBuilder[Foo] with revisions.Revision0`
+then, if you upgraded to `parsley-3.1.0`, you wouldn't have had to change your code at all.
+In a sense, this wiki post should have written
+`class TestErrorBuilder extends ErrorBuilder[TestError] with revisions.Revision2`, so that it is
+backwards compatible with any future versions of the API in Parsley 3 (Parsley 4 will reset back to
+`Revision0`, since it includes breaking changes anyway).
+
+So, what exactly does a revision do? Well, it adapts a newer API into an older one. Essentially,
+new methods are given sensible default implementations that mirror what the old API used to do, and
+old signatures of changed methods are exposes, with the new versions implemented in term of the old
+ones. To make this a bit more clear, let's see what happened in `parsley-3.1.0.0`:
+
+```scala
+trait Revision0 extends Revision1 { this: ErrorBuilder[_] =>
+    /**
+        * Describes how to format the information about the line that
+        * the error occured on.
+        *
+        * @param line The full line of input that produced this error
+        *             message
+        * @param errorPointsAt The offset into the line that the error
+        *                      points at
+        * @since 3.0.0
+        */
+    def lineInfo(line: String, errorPointsAt: Int): LineInfo
+
+    final override val numLinesBefore = 0
+    final override val numLinesAfter = 0
+    final override def lineInfo(line: String, linesBefore: List[String], linesAfter: List[String], errorPointsAt: Int): LineInfo = {
+        lineInfo(line, errorPointsAt)
+    }
+}
+```
+
+Basically, in `parsley-3.1.0`, the `linesBefore` and `linesAfter` arguments were added to `lineInfo`; and
+`numLinesBefore` and `numLinesAfter` were also added. Before this update, only the line that the error
+occured on was provided back to the user. After this update, this was configurable, and more error
+lines can be collected. So, to preserve the old behaviour, `Revision0` extends all of the changes of
+`Revision1`, and additionally sets the default numbers of lines to `0`, matching what used to happen.
+It exposes a second, old, version of `lineInfo` which the user will have overriden when they implemented
+the old API. The new version of `lineInfo` is overriden to ignore the new arguments and just call the
+old implementation. When `parsley-3.2.0` was released, `Revision1` also had changes that are now transitively
+added into `Revision0`: nice! The `this: ErrorBuilder[_]` there is called a "self-type", which basically
+says that `Revision0` _has_ to be mixed into to a `ErrorBuilder` instance, and can therefore make use
+of, and define, those methods. It really doesn't matter if you understand what this means: it doesn't
+come up much in practice anyhow: it's basically a form of dependency-injection at the language level.
+
+**Basically, when you implement an `ErrorBuilder` of your own, consider mixing in the most recent
+`Revision` to protect yourself against any changes I want to make to the API: if you do this, your
+code won't break no matter what I decide to do!**
