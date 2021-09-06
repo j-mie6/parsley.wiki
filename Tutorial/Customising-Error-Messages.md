@@ -249,7 +249,7 @@ expressions.p.parse("5x")
 
 But notice in the second error message, again we have been given `digit` and not `number` as our
 alternative. This is good, once we've started reading a number by reading `5` it would be
-inappropriate to suggest a number a good next step. But `digit` here is not particularly descriptive
+inappropriate to suggest a number as a good next step. But `digit` here is not particularly descriptive
 and we can do better still:
 
 ```scala
@@ -476,7 +476,7 @@ Which would yield
 This is a bit more helpful, in that it does provide a good name to what we expected. But at the same
 time it doesn't help the user to understand how to fix their problem: "what is an escape sequence".
 This is similar to the "statement" problem I described above. In this case, (and indeed in the
-"statement" case, we can add an `explain` to help the user understand what we mean):
+"statement" case), we can add an `explain` to help the user understand what we mean:
 
 ```scala
 val escapeChar =

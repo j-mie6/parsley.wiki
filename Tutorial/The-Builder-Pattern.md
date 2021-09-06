@@ -144,7 +144,7 @@ possible. To do the position first and binding second, we can use `<**>`:
 val binding: Parsley[Binding] = pos <**> Binding.lift(identifier, "=" *> letExpr)
 ```
 
-Now, to get it properly compiling again, we'll need to lean on the `map` notation instead, to
+Now, to get it properly compiling again, we'll need to lean on the `zipped` notation instead, to
 help Scala's type inference figure out what we want.
 
 ```scala

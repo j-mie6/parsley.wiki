@@ -782,7 +782,7 @@ private def noCompCheck(reason: String): Parsley[Unit] = {
 }
 ```
 
-This is fairly interesting in an of itself: by combining the `notFollowedBy`, which does the payload
+This is fairly interesting in and of itself: by combining the `notFollowedBy`, which does the payload
 of the work with `unexpected` and a bunch of `empty.label`, we can recover the same shape of error
 message that we would have had before. Of course, we had to go and find these alternatives ourselves
 from the version of the parser without the check. We could side step this by using the `arithmetic

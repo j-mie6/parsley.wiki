@@ -826,7 +826,7 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
                     <|> `<literal>`)
 ```
 
-By making use of our special builders, we've eliminated the pesky `attempt`s. I've put the parenteses
+By making use of our special builders, we've eliminated the pesky `attempt`s. I've put the parentheses
 back inside the builder for the `<pat-naked>` and `<type-atom>` rules, because it cuts down on a set
 of parentheses, and, in my opinion, it looks a bit cleaner.
 
@@ -886,7 +886,7 @@ branch(p, pure(f), pure(g)) == p.map {
 #### Part 4: Loose ends
 At this point, there are four `attempt`s left in the entire parser: one in `<type-con>`, one in
 `<pat-paren>`, one in `<pat-naked>`, and, finally, one in `<program>`. At this point it gets much
-harder to remove them without altering the grammar substaintially. Let's see how much more we can do
+harder to remove them without altering the grammar substantially. Let's see how much more we can do
 to remove them and explore some of the more dramatic changes it entails to the parser. We'll start
 with the `attempt` in `<type-con>`.
 
