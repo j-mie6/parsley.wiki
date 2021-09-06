@@ -243,7 +243,7 @@ unexpected("something").label("something else").parse("a")
 ```
 
 The `fail` combinator, however, destroys the _entire_ message. Instead you can list out a bunch of
-lines that should make up the body of the message (these merge if two paths both result in a "fancy"
+lines that should make up the body of the message (these merge if two paths both result in a "specialised"
 error). Error messages from `fail` take precedence over any other error messages. Here it is:
 
 ```
@@ -895,7 +895,7 @@ is really just the _sort_ of the message or failure we are trying to produce. So
 syntactic and recoverable really should be using `filterOut` and `unexpected`, but something that
 is more a property of the language, or extraneous verification should be using `fail` or
 `guardAgainst`. We might argue that the boolean/int distinction we made in the previous sections
-could have very easily just been modelled using "fancy" errors, since it's not so much a syntactic
+could have very easily just been modelled using "specialised" errors, since it's not so much a syntactic
 problem as a semantic one. Really, play around with both sorts and see which one you feel fits the
 tone of the error more.
 

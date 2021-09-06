@@ -3,10 +3,10 @@ Previously, in
 we saw how we could extend our parsers to handle whitespace. In this wiki post we'll finally address
 error messages. Thoughout all the other entries in this series I have neglected to talk about error
 messages at all, but they are a very important part of a parser. Recently, Parsley 2.6.1 overhauled
-the entire way error messages work and what they look like, so I will be targeting that version and
-above in this post. This is going to be (for now), a short post, because there really isn't much to
-this mechanism.
+the entire way error messages work and what they look like, and Parsley 3.0.0 added the `ErrorBuilder`
+mechanism, so I will be targeting 3.0.0 and above for this post.
 
+# Adjusting Error Content
 I'm going to start with the parser from last time, but before we introduced the `Lexer` class. The
 reason for this is that the `Lexer` functionality has error messages baked into it, which means this
 post would be even shorter! It's not perfect, however, but it does make some good error messages for
@@ -512,3 +512,86 @@ subjectively better than both of the alternatives (namely "expected statement" o
 out every single alternative). This has the benefits of both worlds: for an experienced user, the error
 message gets straight to the point, and for the newcomer, the error message provides a bit more
 information that can help them learn the terminology.
+
+# Adjusting Error Formatting
+
+As we've seen in this post, the error messages produced by parsley are fairly readable. They are
+broken into two kinds: "vanilla" errors built up of "expected", "unexpected", and "reason" clauses;
+and "specialised" errors built up solely of "message" clauses. So far, we have only seen examples of
+the "vanilla" errors, and we will see the "specialised" errors in the next post. These have been
+so far formatted using Parsley's default mechanism, which creates an error as a string. This is ok
+for basic use, but in projects where there is some pre-existing error format, then maintaining consistency
+across error messages is much harder without _parsing_ the resulting `String` errors to extract
+their content: this is, frankly, ridiculous to expect! Moreover, suppose you wanted to unit test
+your parser in both successful and failing cases, then performing raw string comparision is really
+brittle, especially if Parsley adjusts the format slightly!
+
+Luckily, Parsley 3.0.0 introduced an abstraction layer between the error messages that the parsers
+work with and the final resulting error message. This means that actually, the error message format
+is not only configurable, but doesn't _have_ to be a `String`! The final part of this post is dedicated
+to understanding how to work with this mechanism, using Parsley's own unit test formatter as an example.
+
+Firstly, I want to give examples of both types of format, and annotate the names given to each part
+of them:
+
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│   Vanilla Error                                                       │
+│                          ┌────────────────┐◄──────── position         │
+│                  source  │                │                           │
+│                     │    │   line      col│                           │
+│                     ▼    │     │         ││                           │
+│                  ┌─────┐ │     ▼         ▼│      end of input         │
+│               In foo.txt (line 1, column 5):       │                  │
+│                 ┌─────────────────────┐            │                  │
+│unexpected ─────►│                     │            │  ┌───── expected │
+│                 │          ┌──────────┐ ◄──────────┘  │               │
+│                 unexpected end of input               ▼               │
+│                 ┌──────────────────────────────────────┐              │
+│                 expected "(", "negate", digit, or letter              │
+│                          │    └──────┘            └────┘ ◄────── named│
+│                          │       ▲                     │              │
+│                          │       │                     │              │
+│                          │       raw                   │              │
+│                          └─────────────────┬───────────┘              │
+│                 '-' is a binary operator   │                          │
+│                 └──────────────────────┘   │                          │
+│                                ▲           │                          │
+│                ┌──────┐        │           expected items             │
+│                │>3+4- │        │                                      │
+│                │     ^│        │                                      │
+│                └──────┘        │                                      │
+│                   ▲            │                                      │
+│                   │            │                                      │
+│                   │            └───────────────── reason              │
+│                   │                                                   │
+│                   line info                                           │
+└───────────────────────────────────────────────────────────────────────┘
+
+┌───────────────────────────────────────────────────────────────────────┐
+│   Specialised Error                                                   │
+│                          ┌────────────────┐◄──────── position         │
+│                  source  │                │                           │
+│                     │    │   line       col                           │
+│                     ▼    │     │         │                            │
+│                  ─────── │     ▼         ▼                            │
+│               In foo.txt (line 1, column 5):                          │
+│                                                                       │
+│           ┌───► something went wrong                                  │
+│           │                                                           │
+│ message ──┼───► it looks like a binary operator has no argument       │
+│           │                                                           │
+│           └───► '-' is a binary operator                              │
+│                                                                       │
+│                ┌──────┐                                               │
+│                │>3+4- │                                               │
+│                │     ^│                                               │
+│                └──────┘                                               │
+│                   ▲                                                   │
+│                   │                                                   │
+│                   │                                                   │
+│                   │                                                   │
+│                   line info                                           │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
