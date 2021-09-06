@@ -1014,7 +1014,7 @@ builder.format (
         builder.combineMessages(List(
             builder.reason("'-' is a binary operator")
         )),
-        builder.lineInfo("3+4-", Nil, Nil, 5)
+        builder.lineInfo("3+4-", Nil, Nil, 4)
     )
 )
 
