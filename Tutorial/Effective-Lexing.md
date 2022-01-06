@@ -4,7 +4,8 @@ In the previous post, we saw the basic principles behind handling whitespace in 
 import parsley.Parsley, Parsley._
 import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
-import parsley.expr.{precedence, Ops, InfixL}
+import parsley.expr.{precedence, Ops, InfixL, Prefix}
+import parsley.errors.combinator.ErrorMethods //for hide
 
 object lexer {
     private def token(str: String): Parsley[String] = attempt(string(str))
@@ -117,6 +118,8 @@ identifier:
 
 ```scala
 import parsley.errors.combinator.ErrorMethods //for filterOut
+import parsley.combinator.some
+import parsley.character.alphaNum
 
 val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
     case v if keywords(v) => s"keyword $v may not be used as an identifier"
@@ -146,6 +149,8 @@ meaningless, because all of our operators are single character and don't form va
 each other. But it will be useful to discuss anyway:
 
 ```scala
+import parsley.combinator.attemptChoice
+
 def strings(strs: String*) = attemptChoice(strs.map(string): _*)
 
 def operator(op: String): Parsley[Unit] =
@@ -240,10 +245,11 @@ power and change up our `lexer` object one last time:
 
 ```scala
 ...
-import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
-import parsley.character.isWhitespace
 
 object lexer {
+    import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
+    import parsley.character.{alphaNum, isWhitespace}
+    import parsley.combinator.eof
     val lang = LanguageDef.plain.copy(
         commentLine = "//",
         commentStart = "/*",

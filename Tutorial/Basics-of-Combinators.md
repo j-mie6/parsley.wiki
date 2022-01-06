@@ -194,9 +194,9 @@ far:
 import parsley.Parsley, Parsley._
 import parsley.character.{char, string}
 
-(string("abc") <* char 'd').parse("abcd") // returns Success("abc")
-(string("abc") ~> char 'd').parse("abcd") // returns Success('d')
-(string("abc") <~> char 'd').parse("abcd") // returns Success(("abc", 'd'))
+(string("abc") <* char('d')).parse("abcd") // returns Success("abc")
+(string("abc") ~> char('d')).parse("abcd") // returns Success('d')
+(string("abc") <~> char('d')).parse("abcd") // returns Success(("abc", 'd'))
 ```
 
 Now let's start building the `string` combinator from scratch! Bear in mind, that unlike in Haskell,
@@ -497,6 +497,7 @@ this, which we'll explore now:
 import parsley.Parsley, Parsley._
 import parsley.character.anyChar
 import parsley.implicits.character.stringLift
+import parsley.debug._
 
 // def lookAhead[A](p: Parsley[A]): Parsley[A]
 // def notFollowedBy(p: Parsley[_]): Parsley[Unit]

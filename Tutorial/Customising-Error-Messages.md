@@ -15,11 +15,11 @@ messages if you wish though. Simply put: the original grammar has more room for 
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
-import parsley.combinator.{manyUntil, skipMany, eof}
-import parsley.expr.{precedence, Ops, InfixL}
 
 object lexer {
+    import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+    import parsley.combinator.{manyUntil, skipMany, eof}
+
     private def token(str: String): Parsley[String] = attempt(string(str))
     private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
@@ -39,6 +39,8 @@ object lexer {
 }
 
 object expressions {
+    import parsley.expr.{precedence, Ops, InfixL}
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel}
 
@@ -126,7 +128,7 @@ there are no compelling use-cases for it in this example. Let's start off by giv
 ```scala
 import parsley.errors.combinator._
 ...
-val comment = (lineComment <|> multiComment).label("comment")
+private val comment = (lineComment <|> multiComment).label("comment")
 ...
 ```
 
@@ -155,7 +157,7 @@ it a good candidate for the `hide` combinator:
 ```scala
 import parsley.errors.combinator._
 ...
-val skipWhitespace = skipMany(whitespace <|> comment).hide
+private val skipWhitespace = skipMany(whitespace <|> comment).hide
 ...
 ```
 
@@ -190,8 +192,8 @@ however, to make it a bit friendlier:
 
 ```scala
 ...
-val lineComment = "//") *> manyUntil(anyChar, endOfLine.label("end of comment"))
-val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
+private val lineComment = "//" *> manyUntil(anyChar, endOfLine.label("end of comment"))
+private val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
 ...
 ```
 
@@ -342,12 +344,12 @@ wider parser!
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
-import parsley.combinator.{manyUntil, skipMany, eof}
-import parsley.expr.{precedence, Ops, InfixL}
 import parsley.errors.combinator._
 
 object lexer {
+    import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+    import parsley.combinator.{manyUntil, skipMany, eof}
+
     private def token(str: String): Parsley[String] = attempt(string(str))
     private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
 
@@ -370,6 +372,8 @@ object lexer {
 }
 
 object expressions {
+    import parsley.expr.{precedence, Ops, InfixL}
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel}
 

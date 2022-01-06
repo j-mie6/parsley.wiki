@@ -28,8 +28,7 @@ in x * y
 Now let's see how this changes the parser:
 
 ```scala
-import parsley.combinator.sepEndBy1
-import parsley.implicits.lift.Lift2
+import parsley.Parsley, Parsley._
 
 object ast {
     sealed trait LetExpr
@@ -46,6 +45,10 @@ object ast {
 }
 
 object expressions {
+    import parsley.expr.{precedence, Ops, InfixL, Prefix}
+    import parsley.combinator.sepEndBy1
+    import parsley.implicits.lift.Lift2
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel, identifier}
     import ast._
@@ -179,7 +182,7 @@ working within the `ast` object:
 ```scala
 object ast {
     import parsley.Parsley.pos
-    import parsley.implicts.zipped.Zipped2
+    import parsley.implicits.zipped.LazyZipped2
 
     trait NodeWithPosition {
         val pos: (Int, Int)
@@ -192,11 +195,11 @@ object ast {
     // New code here!
     object Let {
         def apply(bindings: =>Parsley[List[Binding]], x: =>Parsley[Expr]): Parsley[Let] =
-            pos <**> (bindings, x).zipped(Let(_, _) _)
+            pos <**> (bindings, x).lazyZipped(Let(_, _) _)
     }
     object Binding {
         def apply(v: =>Parsley[String], x: =>Parsley[LetExpr]): Parsley[Binding] =
-            pos <**> (v, x).zipped(Binding(_, _) _)
+            pos <**> (v, x).lazyZipped(Binding(_, _) _)
     }
 
     sealed trait Expr extends LetExpr
@@ -226,14 +229,16 @@ like this:
 
 ```scala
 object expressions {
+    import parsley.expr.{precedence, Ops, InfixL, Prefix}
+    import parsley.combinator.sepEndBy1
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel, identifier}
     import ast._
 
     private lazy val atom: Parsley[Expr] =
         "(" *> expr <* ")" <|> Num(number) <|> Var(identifier)
-    private lazy val expr = precedence[Expr](
-        atom,
+    private lazy val expr = precedence[Expr](atom)(
         Ops(Prefix)("negate" #> Neg),
         Ops(InfixL)("*" #> Mul),
         Ops(InfixL)("+" #> Add, "-" #> Sub))
@@ -310,6 +315,9 @@ Now, each of the companion objects for the AST nodes extend the `ParserBuilder` 
 
 ```scala
 object expressions {
+    import parsley.expr.{precedence, Ops, InfixL, Prefix}
+    import parsley.combinator.sepEndBy1
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel, identifier}
     import ast._
@@ -338,11 +346,11 @@ This is our final parser which compiles fine, and tracks positions correctly. As
 
 ```scala
 import parsley.Parsley, Parsley._
-import parsley.combinator.{eof, sepEndBy1}
 
 object lexer {
     import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
     import parsley.character.isWhitespace
+    import parsley.combinator.eof
     val lang = LanguageDef.plain.copy(
         commentLine = "//",
         commentStart = "/*",
@@ -425,6 +433,8 @@ object ast {
 
 object expressions {
     import parsley.expr.{precedence, Ops, InfixL, Prefix}
+    import parsley.combinator.sepEndBy1
+
     import lexer.implicits.implicitLexeme
     import lexer.{number, topLevel, identifier}
     import ast._

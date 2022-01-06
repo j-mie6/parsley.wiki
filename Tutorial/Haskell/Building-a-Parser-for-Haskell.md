@@ -70,12 +70,15 @@ As it turns out, lexing Haskell in Parsley is particularly easy: the `Lexer` cla
 with the Haskell specification!
 
 ```scala
+import parsley.Parsley, Parsley._
+
 object lexer {
     import parsley.token.{Lexer, Predicate, LanguageDef}
     import parsley.character.{alphaNum, upper, lower, newline}
-    import parsley.combinator.{many, option}
+    import parsley.combinator.{many, option, eof}
     import parsley.implicits.character.{stringLift, charLift}
     import parsley.implicits.zipped.Zipped3
+    import parsley.errors.combinator.ErrorMethods
 
     private val haskell = LanguageDef.plain.copy(
         commentStart = "/*",
@@ -135,6 +138,8 @@ datatypes themselves and why they are how they are:
 
 ```scala
 object ast {
+    import parsley.implicits.zipped.{Zipped2, Zipped3, Zipped4}
+
     case class HaskellProgram(lines: List[ProgramUnit])
     sealed trait ProgramUnit
     case class Data(id: ConId, tys: List[VarId], cons: List[Con]) extends ProgramUnit
@@ -424,10 +429,11 @@ parser:
 
 ```scala
 object parser {
+    import parsley.combinator.{sepBy, sepBy1}
+
     import lexer._
     import implicits.implicitLexeme
     import ast._
-    import parsley.combinator.{sepBy, sepBy1}
 
     private def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
 
@@ -488,7 +494,9 @@ object parser {
                    SOps(InfixL)(Mul       <# "*",  Div          <# "/") +:
                    SOps(InfixR)(Exp       <# "^") +:
                    SOps(InfixR)(Comp      <# ".") +:
-                   `<expr-10>`) // <expr-10> is going to be our Atoms!
+                   `<expr-10>`)
+
+    private lazy val `<expr-10>` = Atoms(???)
 ```
 
 Here we can see a whole bunch of interesting things! Firstly, up to this point we've been used to
@@ -507,9 +515,12 @@ Next up is the remaining three rules: `<expr-10>`, `<alt>`, and `<func-app>`.
 
 ```scala
 object parser {
+    import parsley.combinator.{..., some, skipMany}
+
     ...
     private val `<clause>`: Parsley[Clause] = ???
-    private val `<pattern>`: Parsley[Pattern] = ???
+    private val `<pat-naked>`: Parsley[PatNaked] = ???
+    private val `<pat>`: Parsley[Pat] = ???
     ...
 
     private lazy val `<expr-10>` = Atoms(
@@ -544,7 +555,8 @@ parentheses. But other than that there isn't anything really new here.
 
 ```scala
 object parser {
-    import parsley.combinator.{many, option}
+    import parsley.combinator.{..., many, option}
+    import parsley.expr.chain
     ...
 
     private lazy val `<clause>` =
@@ -615,6 +627,7 @@ is moot if we wanted to test these parsers individually instead).
 
 ```scala
 object parser {
+    import parsley.combinator.{..., sepEndBy, skipSome}
     import parsley.errors.ErrorBuilder
     import parsley.Result
     ...

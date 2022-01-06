@@ -1,4 +1,7 @@
-Previously, we saw the most basic approach to improving error messages: `.label` and `.explain`. However, the other tools I listed in the post are valuable in their own right, but can be slightly less common. I would like to demonstrate their use here, as well as some more advanced patterns. Let's recap who the remaining players are:
+Previously, we saw the most basic approach to improving error messages: `.label` and `.explain`.
+However, the other tools I listed in the post are valuable in their own right, but can be slightly
+less common. I would like to demonstrate their use here, as well as some more advanced patterns.
+Let's recap who the remaining players are:
 
 * `fail` is useful, but a bit of a sledgehammer. When `fail` (or any of its derivative combinators
   like `guardAgainst`) is used, it removes the unexpected and expected information and just replaces it
@@ -9,7 +12,8 @@ Previously, we saw the most basic approach to improving error messages: `.label`
 * `amend` and `entrench` are a pair of combinators that work together to correct the position of
   some error messages. These are quite rare in practice.
 
-This post will cover the use of these combinators and a couple of useful patterns to provide very fine grained error messages.
+This post will cover the use of these combinators and a couple of useful patterns to provide very
+fine grained error messages.
 
 ## Using `amend` and `entrench`
 I'm going to start by introducing this dynamic duo, as they can be very useful in the right
@@ -113,7 +117,8 @@ Easy! Now, what happens to the error?
 Great! So, what happens is the following: first we enter the `attempt`, and then the `amend`. At
 this point, no input has been consumed, so `amend` will make any messages start at column 1. Then
 the identifier is read and filter excludes it at column 6. Then `amend` fixes the error message.
-Simple technique, but what if there are errors inside the combinator we _don't_ want to change? Let's artificially make identifiers more complex, and say that the second letter must be a digit:
+Simple technique, but what if there are errors inside the combinator we _don't_ want to change?
+Let's artificially make identifiers more complex, and say that the second letter must be a digit:
 
 ```scala
 val identifier =
@@ -182,7 +187,8 @@ Now that the first part has been entrenched, the amendment to the message will b
     ^
 ```
 
-Now, obviously, we don't have any keywords with the second character a digit, so this is a little esoteric, but there are much larger examples of the `filterOut` (or indeed `guardAgainst`) technique
+Now, obviously, we don't have any keywords with the second character a digit, so this is a little
+esoteric, but there are much larger examples of the `filterOut` (or indeed `guardAgainst`) technique
 where this might come in handy. For our case, however, we can make do with just `amend`.
 
 ### Using `lookAhead` instead
@@ -339,8 +345,10 @@ object eval {
 }
 ```
 
-Nothing too fancy here, but we can write an expression like `store("x", add(number(5), ask(v)))(mutable.Map("v" -> 3))` and our map would contain `"x" -> 8` afterwards. We'll be using the same `lexer` as
-we've been accustomed to recently (with some extra keywords and operators), so let's see what the parser is like:
+Nothing too fancy here, but we can write an expression like
+`store("x", add(number(5), ask(v)))(mutable.Map("v" -> 3))` and our map would contain `"x" -> 8`
+afterwards. We'll be using the same `lexer` as we've been accustomed to recently (with some extra
+keywords and operators), so let's see what the parser is like:
 
 ```scala
 object interpreter {

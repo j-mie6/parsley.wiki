@@ -13,6 +13,7 @@ comments, the combinator `combinator.manyUntil` is _very_ useful. For example:
 import parsley.Parsley, Parsley._
 import parsley.character.{whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany}
+import parsley.errors.combinator.ErrorMethods //for hide
 
 def token(str: String): Parsley[String] = attempt(string(str))
 
@@ -59,6 +60,7 @@ import parsley.Parsley, Parsley._
 import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany}
 import parsley.expr.{precedence, Ops, InfixL}
+import parsley.errors.combinator.ErrorMethods //for hide
 
 def token(str: String): Parsley[String] = attempt(string(str))
 
@@ -110,6 +112,7 @@ import parsley.Parsley, Parsley._
 import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
+import parsley.errors.combinator.ErrorMethods //for hide
 
 object lexer {
     private def token(str: String): Parsley[String] = attempt(string(str))
