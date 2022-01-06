@@ -470,18 +470,21 @@ but that means we've lost out on the helpful prompt to the user about our langua
 can we do here? This is where `unexpected` comes in, along with `amend`:
 
 ```scala
+private val _semiCheck =
+    amend(';'.hide *> unexpected("semi-colon").explain("semi-colons cannot be written between `if` and `else`"))
+
 private lazy val ifStmt: Parsley[Eval[Unit]] =
     (cond[Unit] _).lift(
         "if" *> pred, braces(stmts),
-        ("else" <|>
-        amend(';'.hide *> unexpected("semi-colon").explain("semi-colons cannot be written between `if` and `else`")))
+        ("else" <|> _semiCheck)
         *> braces(stmts))
 ```
 
-Here, if we can't read an `else`, we immediately try and read a semi-colon (and be sure to hide it,
-otherwise we might see `expected else or ";"`). If we succeed, then we fail with an `unexpected` and
+Here, if we can't read an `else`, we immediately try to parse `_semiCheck`, which read a semi-colon
+(and is careful to hide it from the errors, otherwise we might see `expected else or ";"`). If it succeeds, then we fail with an `unexpected` and
 use `explain` to add our reason back in. Without `amend`, the error message would point _after_ the
-semi-colon and not _at_ the semi-colon.
+semi-colon and not _at_ the semi-colon. A parser like `_semiCheck` is known as an "error widget":
+prefix them with `_` to make them more immediately identifiable.
 
 With this we have:
 
@@ -506,7 +509,8 @@ This is exactly what we wanted! Note that, if it were important that we could ba
 semi-colon, we could use the following instead:
 
 ```scala
-lookAhead(';'.hide) *> unexpected("semi-colon").explain("...")
+private val _semiCheck =
+    lookAhead(';'.hide) *> unexpected("semi-colon").explain("...")
 ```
 
 In fact, `lookAhead(p) *> failCombinator` is the same as `attempt(amend(p *> failCombinator)` when
@@ -566,11 +570,12 @@ interpreter(
 ```
 
 Argh! The `else` _is_ closed this time, but since `}` is a valid continuation character we've
-triggered out `explain` message. Again, we can fix this by using our new `amend + unexpected` pattern:
+triggered our `explain` message. Again, we can fix this by using our new `amend + unexpected` pattern:
 
 ```scala
+private val _eofCheck = amend(eof.hide *> unexpected("end of input").explain("unclosed `if` or `else`"))
 private def braces[A](p: =>Parsley[A]) =
-    "{" *> p <* ("}" <|> amend(eof.hide *> unexpected("end of input").explain("unclosed `if` or `else`")))
+    "{" *> p <* ("}" <|> _eofCheck)
 ```
 
 This time we've latched onto whether or not there is any input left at all. This will work fine!
@@ -623,7 +628,7 @@ this to `expr` or to the `assign` itself (or indeed both!), the choice of which 
 we will structure the message. Let's try both and abstract it into a new combinator:
 
 ```scala
-private def noBoolCheck(reason: String): Parsley[Nothing] = {
+private def _noBoolCheck(reason: String): Parsley[Nothing] = {
     ("true" <|> "false" <|> "not").hide *>
         unexpected("boolean expression")
         .label("arithmetic expression")
@@ -637,7 +642,7 @@ Now, we can add this to both places (I've omited an `amend` from the combinator 
 private lazy val expr = precedence[Eval[Int]](atom)(
     Ops(Prefix)("negate" #> negate),
     Ops(InfixL)("*" #> mul),
-    Ops(InfixL)("+" #> add, "-" #> sub)) <|> amend(noBoolCheck("booleans cannot be integers"))
+    Ops(InfixL)("+" #> add, "-" #> sub)) <|> amend(_noBoolCheck("booleans cannot be integers"))
 ```
 
 Let's try this as a first attempt, this doesn't perfectly address our assignment problem yet, but
@@ -665,7 +670,7 @@ So, since both errors produce a "custom" unexpected error, the `expr` proper too
 quite what we wanted. Perhaps a natural reaction to learning this is to reverse their ordering...
 
 ```scala
-private lazy val expr = attempt(amend(noBoolCheck("booleans cannot be integers"))) <|> precedence[Eval[Int]](atom)(
+private lazy val expr = attempt(amend(_noBoolCheck("booleans cannot be integers"))) <|> precedence[Eval[Int]](atom)(
     Ops(Prefix)("negate" #> negate),
     Ops(InfixL)("*" #> mul),
     Ops(InfixL)("+" #> add, "-" #> sub))
@@ -689,10 +694,12 @@ exhausted the other options, keeping performance good. Now, it's a good time to 
 trick:
 
 ```scala
-private lazy val expr = amend(entrench(precedence[Eval[Int]](atom)(
-    Ops(Prefix)("negate" #> negate),
-    Ops(InfixL)("*" #> mul),
-    Ops(InfixL)("+" #> add, "-" #> sub))) <|> noBoolCheck("booleans cannot be integers"))
+private lazy val expr = amend {
+    entrench(precedence[Eval[Int]](atom)(
+        Ops(Prefix)("negate" #> negate),
+        Ops(InfixL)("*" #> mul),
+        Ops(InfixL)("+" #> add, "-" #> sub))) <|> _noBoolCheck("booleans cannot be integers")
+}
 ```
 
 And this gives:
@@ -722,15 +729,15 @@ well worth really understanding why this worked out as it did. In the future, we
 debug combinator to help illustrate this (and I'll change this page to suit).
 
 Right, so now to tackle the other place where the boolean check can occur. This will require us to
-mark our first `noBoolCheck` with an `attempt` to allow us to perform a second (again, we want to
-delay it as long as possible). We could, of course, more the `noBoolCheck` somewhere else so that
+mark our first `_noBoolCheck` with an `attempt` to allow us to perform a second (again, we want to
+delay it as long as possible). We could, of course, move the `_noBoolCheck` somewhere else so that
 exactly one dominates each use site, but when this is a "last resort" mechanism, it doesn't make
 much of a difference.
 
 ```scala
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
     (store _).lift(identifier,
-                   "=" *> (expr <|> amend(noBoolCheck("booleans cannot be assigned to variables"))))
+                   "=" *> (expr <|> amend(_noBoolCheck("booleans cannot be assigned to variables"))))
 ```
 
 With this in place (and the aforementioned `attempt`) we get an error like:
@@ -747,12 +754,12 @@ With this in place (and the aforementioned `attempt`) we get an error like:
 
 This looks fine as it is, but if we wanted to prevent the noise of the second reason, we could use
 the `amend` trick once again (remember that `entrench` will hold fast against any number of `amend`s
-so don't worry about the `expr` error proper):
+so don't worry about the `expr` error itself):
 
 ```scala
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
     (store _).lift(identifier,
-                   "=" *> amend(expr <|> noBoolCheck("booleans cannot be assigned to variables")))
+                   "=" *> amend(expr <|> _noBoolCheck("booleans cannot be assigned to variables")))
 ```
 
 Giving us the alternative:
@@ -777,7 +784,7 @@ before we reach it _anyway_.
 #### Using `notFollowedBy`
 Fortunately for us, our `lookAhead/amend` with `<|>` has a cousin: `notFollowedBy` with `<*`. We've
 even seen a variant of this when we handled `keyword` not ending in a letter. Using this, we can
-capture the problem much closer to the expression (or indeed the assingment). This comes at a cost,
+capture the problem much closer to the expression (or indeed the assignment). This comes at a cost,
 however: `notFollowedBy` has no custom `unexpected` message, and it will not progress further in the
 parser to collect labels so, if we want them, we have to figure them out ourselves! Let's abstract this
 into another handy combinator:
@@ -785,7 +792,7 @@ into another handy combinator:
 ```scala
 private def labels(ls: String*) = choice(ls.map(empty.label(_)): _*)
 
-private def noCompCheck(reason: String): Parsley[Unit] = {
+private def _noCompCheck(reason: String): Parsley[Unit] = {
     notFollowedBy(oneOf('<', '=')).explain(reason) <|> unexpected("boolean expression") <|> labels("+", "*", "-", "end of input", "\";\"")
 }
 ```
@@ -800,8 +807,8 @@ the error message! So, let's see what the effect of the error will be:
 ```scala
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
         (store _).lift(identifier,
-                       "=" *> amend((expr <* noCompCheck("booleans cannot be assigned to variables")) <|>
-                                     noBoolCheck("booleans cannot be assigned to variables")))
+                       "=" *> amend((expr <* _noCompCheck("booleans cannot be assigned to variables")) <|>
+                                     _noBoolCheck("booleans cannot be assigned to variables")))
 ```
 ```
 (line 1, column 5):
@@ -833,8 +840,8 @@ the hints from the expression, or we can add an entrench and see what effect it 
 ```scala
 private lazy val asgnStmt: Parsley[Eval[Unit]] =
         (store _).lift(identifier,
-                       "=" *> amend((expr <* entrench(noCompCheck("booleans cannot be assigned to variables"))) <|>
-                                     noBoolCheck("booleans cannot be assigned to variables")))
+                       "=" *> amend((expr <* entrench(_noCompCheck("booleans cannot be assigned to variables"))) <|>
+                                     _noBoolCheck("booleans cannot be assigned to variables")))
 ```
 ```
 (line 1, column 8):
@@ -851,7 +858,7 @@ has been entrenched:
 
 ```scala
 private lazy val atom: Parsley[Eval[Int]] =
-    "(" *> expr <* entrench(noCompCheck("booleans cannot be integers")) <* ")" <|>
+    "(" *> expr <* entrench(_noCompCheck("booleans cannot be integers")) <* ")" <|>
     number.map(eval.number) <|>
     identifier.map(ask)
 ```
