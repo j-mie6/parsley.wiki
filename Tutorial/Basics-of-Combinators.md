@@ -42,9 +42,9 @@ p.parse("")  // returns Failure(..)
 
 The `Parsley` type is the type of parsers. The type parameter `Char` here represents what type
 the parser will return when it has been executed using `parse(input)`. Soon we will see an
-example with a different type. Parsers, when executed, return a `Result[A]` for whatever `A` the
+example with a different type. Parsers, when executed, return a `Result[Err, A]` for whatever `A` the
 parser returned: this is one of `Success` containing the value or `Failure` containing an error
-message. This is the basic workflow when using parsers. The `anyChar` parser will read any single
+message of type `Err` (by default this is `String`). This is the basic workflow when using parsers. The `anyChar` parser will read any single
 character, no matter what (so long as there is one to read). It isn't particularly useful though,
 so lets match specific characters instead and parse _two_ of them this time. The regex for this
 would be `(ab)`.
