@@ -6,7 +6,7 @@ consisting of numbers, brackets, addition, subtraction and multiplication with t
 precedences and left associativity.
 
 ```ebnf
-<number> ::= <digit>*
+<number> ::= <digit>+
 <expr> ::= <expr> '+' <term> | <expr> '-' <term> | <term>
 <term> ::= <term> '*' <atom> | <atom>
 <atom> ::= '(' <expr> ')' | <number>
