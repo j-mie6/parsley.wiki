@@ -1,4 +1,5 @@
-In the previous post, we saw the basic principles behind handling whitespace in a transparent manner. To remind ourselves of what we ended up lets pick up where we left off:
+In the previous post, we saw the basic principles behind handling whitespace in a transparent manner.
+To remind ourselves of what we ended up lets pick up where we left off:
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -8,8 +9,8 @@ import parsley.expr.{precedence, Ops, InfixL, Prefix}
 import parsley.errors.combinator.ErrorMethods //for hide
 
 object lexer {
-    private def token(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitToken(tok: String): Parsley[String] = token(tok)
+    private def symbol(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
     private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
     private val multiComment = "/*" *> manyUntil(anyChar, "*/")
@@ -17,37 +18,41 @@ object lexer {
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+        implicit def implicitToken(s: String): Parsley[String] = lexeme(symbol(s))
     }
 }
 
 object expressions {
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully}
 
     private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
     private lazy val expr = precedence[Int](atom)(
         Ops(InfixL)("*" #> (_ * _)),
         Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 
-    val parser = topLevel(expr)
+    val parser = fully(expr)
 }
 ```
 
 So far, we've broken the parser into two distinct chunks: the lexer and the main parser. Within
 the lexer we need to be careful and _explicit_ about where we handle whitespace and where we
-don't; within the parser we can assume that all the whitespace has been correctly dealt with and can focus on the main content. To help motivate the changes we are going to make to the lexer object later on in the post, I want to first extend our "language" to add in variables into the language and a `negate` operator. In the process I'm going to swap the integer result
-for an abstract syntax tree.
+don't; within the parser we can assume that all the whitespace has been correctly dealt with and
+can focus on the main content. To help motivate the changes we are going to make to the lexer
+object later on in the post, I want to first extend our "language" to add in variables into the
+language and a `negate` operator. In the process I'm going to swap the integer result for an
+abstract syntax tree.
 
 ```scala
 object expressions {
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel, identifier}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully, identifier}
     // for now, assume that `identifier` is just 1 or more alpha-numeric characters
 
     sealed trait Expr
@@ -65,7 +70,7 @@ object expressions {
         Ops(InfixL)("*" #> Mul),
         Ops(InfixL)("+" #> Add, "-" #> Sub))
 
-    val parser = topLevel(expr)
+    val parser = fully(expr)
 }
 ```
 
@@ -136,13 +141,14 @@ Next we'll tackle the keywords, using the handy `notFollowedBy` combinator that 
 referenced in the very first post:
 
 ```scala
-def keyword(k: String): Parsley[Unit] = lexeme(attempt(k *> notFollowedBy(alphaNum)))
+def keyword(k: String): Parsley[Unit] = token(k *> notFollowedBy(alphaNum))
 ```
 
 Again, notice that I've been very careful to perform the negative-lookahead within the scope of
-the `attempt` so that we can backtrack if necessary (indeed, it's likely that a valid
+the `token` so that we can backtrack if necessary (indeed, it's likely that a valid
 alternative was an identifier!). Additionally, we also need to ensure that whitespace isn't
-read _before_ we try and check for the `alphaNum`, otherwise `negate x` would _also_ fail, so we must put it inside the `lexeme` too!
+read _before_ we try and check for the `alphaNum`, otherwise `negate x` would _also_ fail, so that's
+another reason to keep it within `token`.
 
 Finally, let's look at how operator is dealt with. It's a bit trickier, and in this case is
 meaningless, because all of our operators are single character and don't form valid prefixes of
@@ -151,13 +157,15 @@ each other. But it will be useful to discuss anyway:
 ```scala
 import parsley.combinator.attemptChoice
 
+// This is a little inefficient, but the `strings` combinator will one day get an upgrade to
+// remove any backtracking!
 def strings(strs: String*) = attemptChoice(strs.map(string): _*)
 
 def operator(op: String): Parsley[Unit] =
-    lexeme(attempt(op *> notFollowedBy(strings(operators.collect {
+    token(op *> notFollowedBy(strings(operators.collect {
         case biggerOp if biggerOp.startsWith(op)
                       && biggerOp > op => biggerOp.substring(op.length)
-    }.toSeq: _*))))
+    }.toSeq: _*)))
 ```
 
 Let's unpack what's going on here: first we read the op as normal, then we ensure that it's
@@ -172,32 +180,33 @@ So, the question is, what do we do with our new found combinators? We could just
 the rest of the parser as they are, but that leaves room for error if we forget, or miss out,
 any of the replacements. And, in addition, we lose the nice string literal syntax we've made
 good use of until this point. So, a better solution would be to change our definition of
-`implicitLexeme`:
+`implicitToken`:
 
 ```scala
 object implicits {
-    implicit def implicitLexeme(s: String): Parsley[Unit] = {
+    implicit def implicitToken(s: String): Parsley[Unit] = {
         if (keywords(s))       keyword(s)
         else if (operators(s)) operator(s)
-        else                   void(lexeme(token(s)))
+        else                   void(lexeme(symbol(s)))
     }
 }
 ```
 
 Now, when we use a string literal in our original parser, it will first check to see if that is
-a valid keyword or an operator and, if so, it can use our specialised combinators: neat! With this done, the output of our dodgy case from before is:
+a valid keyword or an operator and, if so, it can use our specialised combinators: neat! With this
+done, the output of our dodgy case from before is:
 
 ```
 expressions.parser.parse("negatex + z")
 => Success(Add(Var(negatex),Var(z)))
 ```
 
-Exactly as desired! Here is our new `lexeme` object with all the changes incorporated:
+Exactly as desired! Here is our new `lexer` object with all the changes incorporated:
 
 ```scala
 object lexer {
-    private def token(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitToken(tok: String): Parsley[String] = token(tok)
+    private def symbol(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
     private def strings(strs: String*) = attemptChoice(strs.map(string): _*)
 
@@ -209,26 +218,27 @@ object lexer {
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
-    private def keyword(k: String): Parsley[Unit] = lexeme(attempt(k *> notFollowedBy(alphaNum)))
+    private def keyword(k: String): Parsley[Unit] = token(k *> notFollowedBy(alphaNum))
     private def operator(op: String): Parsley[Unit] =
-        lexeme(attempt(op *> notFollowedBy(strings(operators.collect {
+        token(op *> notFollowedBy(strings(operators.collect {
             case biggerOp if biggerOp.startsWith(op)
                           && biggerOp > op => biggerOp.substring(op.length)
-            }.toSeq: _*))))
+            }.toSeq: _*)))
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
-    val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
+    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+    val identifier = token(some(alphaNum).map(_.mkString).filterOut {
         case v if keywords(v) => s"keyword $v may not be used as an identifier"
-    }))
+    })
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+        implicit def implicitToken(s: String): Parsley[Unit] = {
             if (keywords(s))       keyword(s)
             else if (operators(s)) operator(s)
-            else                   void(lexeme(token(s)))
+            else                   void(lexeme(symbol(s)))
         }
     }
 }
@@ -263,7 +273,7 @@ object lexer {
     )
     val lexer = new Lexer(lang)
 
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
 
     val number = lexer.decimal
     val identifier = lexer.identifier

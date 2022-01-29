@@ -24,14 +24,13 @@ object lexer {
     private val keywords = Set("while", "then", "else")
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
+    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
 
     val identifier =
-        lexeme {
-            attempt {
-                some(alphaNum).map(_.mkString).filterOut {
-                    case v if keywords(v) =>
-                        s"keyword $v may not be used as an identifier"
-                }
+        token {
+            some(alphaNum).map(_.mkString).filterOut {
+                case v if keywords(v) =>
+                    s"keyword $v may not be used as an identifier"
             }
         }.label("identifier")
 }
@@ -54,7 +53,7 @@ lexer.identifier.parse("then")
 ```
 
 Cool! But there is something bugging me about this message. It's pointing at column 5, but since we
-used `attempt`, surely no input was consumed? Let's verify:
+used `attempt` in `token`, surely no input was consumed? Let's verify:
 
 ```
 (lexer.identifier <|> "then").parse("then")
@@ -90,13 +89,11 @@ started to be executed at. Let's see the effect in action:
 
 ```scala
 val identifier =
-    lexeme {
-        attempt {
-            amend {
-                some(alphaNum).map(_.mkString).filterOut {
-                    case v if keywords(v) =>
-                        s"keyword $v may not be used as an identifier"
-                }
+    token {
+        amend {
+            some(alphaNum).map(_.mkString).filterOut {
+                case v if keywords(v) =>
+                    s"keyword $v may not be used as an identifier"
             }
         }
     }.label("identifier")
@@ -114,7 +111,7 @@ Easy! Now, what happens to the error?
    ^
 ```
 
-Great! So, what happens is the following: first we enter the `attempt`, and then the `amend`. At
+Great! So, what happens is the following: first we enter the `token`, and then the `amend`. At
 this point, no input has been consumed, so `amend` will make any messages start at column 1. Then
 the identifier is read and filter excludes it at column 6. Then `amend` fixes the error message.
 Simple technique, but what if there are errors inside the combinator we _don't_ want to change?
@@ -122,15 +119,13 @@ Let's artificially make identifiers more complex, and say that the second letter
 
 ```scala
 val identifier =
-    lexeme {
-        attempt {
-            //amend {
-                (alphaNum <::> (digit <::> many(alphaNum))).map(_.mkString).filterOut {
-                    case v if keywords(v) =>
-                        s"keyword $v may not be used as an identifier"
-                }
-            //}
-        }
+    token {
+        //amend {
+            (alphaNum <::> (digit <::> many(alphaNum))).map(_.mkString).filterOut {
+                case v if keywords(v) =>
+                    s"keyword $v may not be used as an identifier"
+            }
+        //}
     }.label("identifier")
 ```
 
@@ -164,13 +159,11 @@ part of the parser, and amend those from the `filterOut` only:
 
 ```scala
 val identifier =
-    lexeme {
-        attempt {
-            amend {
-                entrench(alphaNum <::> (digit <::> many(alphaNum))).map(_.mkString).filterOut {
-                    case v if keywords(v) =>
-                        s"keyword $v may not be used as an identifier"
-                }
+    token {
+        amend {
+            entrench(alphaNum <::> (digit <::> many(alphaNum))).map(_.mkString).filterOut {
+                case v if keywords(v) =>
+                    s"keyword $v may not be used as an identifier"
             }
         }
     }.label("identifier")
@@ -208,7 +201,8 @@ val identifier =
     }.label("identifier")
 ```
 
-Now, I've missed out an `attempt` here because I know that if an identifier fails to read anything
+Now, I've missed out an `attempt` (and so used `lexeme` instead of `token`) here because I know that
+if an identifier fails to read anything
 (barring keywords), it won't consume input in the process. In this parser, we first look ahead at
 the next piece of input and try and read an identifier, if we are successful, we filter it to check
 for keywords (but have consumed no input). If that fails then we have already backed out of the
@@ -352,8 +346,8 @@ keywords and operators), so let's see what the parser is like:
 
 ```scala
 object interpreter {
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, identifier, topLevel}
+    import lexer.implicits.implicitToken
+    import lexer.{number, identifier, fully}
     import eval._
     import parsley.implicits.lift.{Lift2, Lift3}
     import parsley.Result
@@ -388,7 +382,7 @@ object interpreter {
     private lazy val stmt: Parsley[Eval[Unit]] = asgnStmt <|> ifStmt
     private lazy val stmts: Parsley[Eval[Unit]] = sepEndBy(stmt, ";").map((sequence _).curried)
 
-    val parser = topLevel(stmts)
+    val parser = fully(stmts)
 }
 ```
 

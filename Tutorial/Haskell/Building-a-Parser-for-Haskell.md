@@ -110,10 +110,10 @@ object lexer {
 
     val NEWLINE = void(lexer.lexeme(newline))
 
-    def atomic[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+        implicit def implicitToken(s: String): Parsley[Unit] = {
             if (haskell.keywords(s))       lexer.keyword(s)
             else if (haskell.operators(s)) lexer.maxOp(s)
             else                           void(lexer.symbol_(s))
@@ -432,7 +432,7 @@ object parser {
     import parsley.combinator.{sepBy, sepBy1}
 
     import lexer._
-    import implicits.implicitLexeme
+    import implicits.implicitToken
     import ast._
 
     private def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
@@ -460,7 +460,7 @@ use of the `sepBy` and `sepBy1` combinators to handle the comma separated values
 a list. Notice that there are three instances of backtracking _alone_ in this parser. Tuple
 constructions (like `(,,,)`), parenthesised values, and tuple literals all share the `(` token. That
 being said, so does `()`, but there it's been treated as a single atomic token by our
-`implicitLexeme`, so no backtracking required at the branching level. As I said, this could get
+`implicitToken`, so no backtracking required at the branching level. As I said, this could get
 expensive, so we will re-visit it later. The same crops up with `FLOAT` and `INTEGER`, which may
 also overlap with each other: again, we will re-visit this later and use the `FLOAT_OR_INT` token
 instead. To deal with the number of `,` representing the arity of a tuple constructor operator, I've
@@ -635,7 +635,7 @@ object parser {
     def parse[Err: ErrorBuilder](input: String): Result[Err, List[ProgramUnit]] =
         `<program>`.parse(input)
 
-    private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> attempt(`<declaration>`) <|> `<clause>`, skipSome(NEWLINE)))
+    private lazy val `<program>` = fully(sepEndBy(`<data>` <|> attempt(`<declaration>`) <|> `<clause>`, skipSome(NEWLINE)))
 
     private lazy val `<data>` = Data("data" *> `<con-id>`, many(`<var-id>`), "=" *> `<constructors>`)
     private lazy val `<constructors>` = sepBy1(`<constructor>`, "|")
@@ -1502,10 +1502,10 @@ object lexer {
 
     val NEWLINE = void(lexer.lexeme(newline))
 
-    def atomic[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+        implicit def implicitToken(s: String): Parsley[Unit] = {
             if (haskell.keywords(s))       lexer.keyword(s)
             else if (haskell.operators(s)) lexer.maxOp(s)
             else                           void(lexer.symbol_(s))
@@ -1515,7 +1515,7 @@ object lexer {
 
 object parser {
     import lexer._
-    import implicits.implicitLexeme
+    import implicits.implicitToken
     import ast._
     import parsley.combinator.{sepBy, sepBy1, many, some, option, skipMany, skipSome, sepEndBy}
     import parsley.expr.{precedence, InfixL, InfixR, Prefix, NonAssoc, SOps, Atoms, chain}
@@ -1530,7 +1530,7 @@ object parser {
     private val `<var-id>` = VarId(VAR_ID)
     private val `<con-id>` = ConId(CON_ID)
 
-    private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
+    private lazy val `<program>` = fully(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
 
     private lazy val `<data>` = Data("data" *> `<con-id>`, many(`<var-id>`), "=" *> `<constructors>`)
     private lazy val `<constructors>` = sepBy1(`<constructor>`, "|")

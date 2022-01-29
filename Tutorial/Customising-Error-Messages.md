@@ -20,8 +20,8 @@ object lexer {
     import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
     import parsley.combinator.{manyUntil, skipMany, eof}
 
-    private def token(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    private def symbol(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
     private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
     private val multiComment = "/*" *> manyUntil(anyChar, "*/")
@@ -29,27 +29,28 @@ object lexer {
     private val skipWhitespace = skipMany(whitespace <|> comment)
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)))
+    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+        implicit def implicitToken(s: String): Parsley[String] = lexeme(symbol(s))
     }
 }
 
 object expressions {
     import parsley.expr.{precedence, Ops, InfixL}
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully}
 
-    lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-    lazy val expr = precedence[Int](atom)(
-    Ops(InfixL)("*" #> (_ * _)),
-    Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
+    private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
+    private lazy val expr = precedence[Int](atom)(
+        Ops(InfixL)("*" #> (_ * _)),
+        Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 
-    val p = topLevel(expr)
+    val parser = fully(expr)
 }
 ```
 
@@ -227,7 +228,7 @@ So this time, we can see two possible ways of resolving this error are opening b
 
 ```scala
 ...
-val number = lexeme(attempt(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))).label("number")
+val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)).label("number")
 ...
 ```
 
@@ -257,9 +258,9 @@ and we can do better still:
 ```scala
 ...
 val number =
-    lexeme(attempt(
+    token(
         digit.label("end of number").foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
-    )).label("number")
+    ).label("number")
 ...
 ```
 
@@ -350,8 +351,8 @@ object lexer {
     import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
     import parsley.combinator.{manyUntil, skipMany, eof}
 
-    private def token(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+    private def symbol(str: String): Parsley[String] = attempt(string(str))
+    private implicit def implicitSymbol(s: String): Parsley[String] = symbol(s)
 
     private val lineComment = "//" *> manyUntil(anyChar, endOfLine.label("end of comment"))
     private val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
@@ -359,30 +360,31 @@ object lexer {
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
     val number =
-        lexeme(attempt(
+        token(
             digit.label("end of number").foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
-        )).label("number")
+        ).label("number")
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[String] = lexeme(token(s))
+        implicit def implicitToken(s: String): Parsley[String] = lexeme(symbol(s))
     }
 }
 
 object expressions {
     import parsley.expr.{precedence, Ops, InfixL}
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully}
 
     lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
     lazy val expr = precedence[Int](atom)(
         Ops(InfixL)("*".label("operator") #> (_ * _)),
         Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
 
-    val p = topLevel(expr)
+    val p = fully(expr)
 }
 ```
 
@@ -774,6 +776,9 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
     override def raw(item: String): Raw = ???
     override def named(item: String): Named = ???
     override val endOfInput: EndOfInput = ???
+
+    override val numLinesBefore: Int = 0
+    override val numLinesAfter: Int = 0
 }
 ```
 
@@ -905,6 +910,9 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
     override def raw(item: String): Raw = ???
     override def named(item: String): Named = ???
     override val endOfInput: EndOfInput = ???
+
+    override val numLinesBefore: Int = 0
+    override val numLinesAfter: Int = 0
 }
 ```
 
@@ -932,6 +940,9 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
     override def raw(item: String): Raw = TestRaw(item)
     override def named(item: String): Named = TestNamed(item)
     override val endOfInput: EndOfInput = TestEndOfInput
+
+    override val numLinesBefore: Int = 0
+    override val numLinesAfter: Int = 0
 }
 ```
 
@@ -977,6 +988,9 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
     override def raw(item: String): Raw = TestRaw(item)
     override def named(item: String): Named = TestNamed(item)
     override val endOfInput: EndOfInput = TestEndOfInput
+
+    override val numLinesBefore: Int = 0
+    override val numLinesAfter: Int = 0
 }
 ```
 
