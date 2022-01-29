@@ -393,7 +393,6 @@ traits and not have any implemention work to do:
 object Add extends ParserBuilderPos2[Expr, Expr, Add]
 object Sub extends ParserBuilderPos2[Expr, Expr, Sub]
 object Neg extends ParserBuilderPos1[Expr, Neg]
-}
 ```
 
 Neat! In the cases where we don't have position requirements, we can also write shortcuts that
