@@ -49,8 +49,8 @@ object expressions {
     import parsley.combinator.sepEndBy1
     import parsley.implicits.lift.Lift2
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel, identifier}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully, identifier}
     import ast._
 
     private lazy val atom: Parsley[Expr] =
@@ -65,7 +65,7 @@ object expressions {
     private lazy val letExpr: Parsley[LetExpr] =
       Let.lift("let" *> bindings, "in" *> expr) <|> expr
 
-    val parser = topLevel(letExpr)
+    val parser = fully(letExpr)
 }
 ```
 
@@ -232,8 +232,8 @@ object expressions {
     import parsley.expr.{precedence, Ops, InfixL, Prefix}
     import parsley.combinator.sepEndBy1
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel, identifier}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully, identifier}
     import ast._
 
     private lazy val atom: Parsley[Expr] =
@@ -248,7 +248,7 @@ object expressions {
     private lazy val letExpr: Parsley[LetExpr] =
       Let("let" *> bindings, "in" *> expr) <|> expr
 
-    val parser = topLevel(letExpr)
+    val parser = fully(letExpr)
 }
 ```
 
@@ -318,8 +318,8 @@ object expressions {
     import parsley.expr.{precedence, Ops, InfixL, Prefix}
     import parsley.combinator.sepEndBy1
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel, identifier}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully, identifier}
     import ast._
 
     private lazy val atom: Parsley[Expr] =
@@ -334,7 +334,7 @@ object expressions {
     private lazy val letExpr: Parsley[LetExpr] =
       Let("let" *> bindings, "in" *> expr) <|> expr
 
-    val parser = topLevel(letExpr)
+    val parser = fully(letExpr)
 }
 ```
 
@@ -363,13 +363,13 @@ object lexer {
     )
     val lexer = new Lexer(lang)
 
-    def topLevel[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
 
     val number = lexer.decimal
     val identifier = lexer.identifier
 
     object implicits {
-        implicit def implicitLexeme(s: String): Parsley[Unit] = {
+        implicit def implicitToken(s: String): Parsley[Unit] = {
             if (lang.keywords(s))       lexer.keyword(s)
             else if (lang.operators(s)) lexer.maxOp(s)
             else                        void(lexer.symbol_(s))
@@ -435,8 +435,8 @@ object expressions {
     import parsley.expr.{precedence, Ops, InfixL, Prefix}
     import parsley.combinator.sepEndBy1
 
-    import lexer.implicits.implicitLexeme
-    import lexer.{number, topLevel, identifier}
+    import lexer.implicits.implicitToken
+    import lexer.{number, fully, identifier}
     import ast._
 
     private lazy val atom: Parsley[Expr] =
@@ -451,7 +451,7 @@ object expressions {
     private lazy val letExpr: Parsley[LetExpr] =
       Let("let" *> bindings, "in" *> expr) <|> expr
 
-    val parser = topLevel(letExpr)
+    val parser = fully(letExpr)
 }
 ```
 </p>
