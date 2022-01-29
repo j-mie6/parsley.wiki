@@ -1,4 +1,11 @@
-By this point, we've seen how to effectively build expression parsers, lexers, and how to handle whitespace in a clean way. However, something we've not touched on yet is how to encode the position information into any data-types produced by our parsers. In fact, the way we can build our results from our parsers can be greatly improved. We'll focus on expanding the same parser from the previous pages, since in its current form it has a variety of different types of constructors. What I will do, however it expand it with some basic `let`-binding expressions. We'll use the same `lexer` object as before, but I will add the keywords `let` and `in` to the keyword set. Previously, the grammar we were working with would have been:
+By this point, we've seen how to effectively build expression parsers, lexers, and how to handle
+whitespace in a clean way. However, something we've not touched on yet is how to encode the position
+information into any data-types produced by our parsers. In fact, the way we can build our results
+from our parsers can be greatly improved. We'll focus on expanding the same parser from the previous
+ pages, since in its current form it has a variety of different types of constructors. What I will
+ do, however it expand it with some basic `let`-binding expressions. We'll use the same `lexer`
+ object as before, but I will add the keywords `let` and `in` to the keyword set. Previously, the
+ grammar we were working with would have been:
 
 ```ebnf
 <number>     ::= ...
@@ -280,7 +287,10 @@ object Mul {
 }
 ```
 
-Firstly, we can see this is a bit more effort than the previous builders. This is because there is nothing for scala's inference to "latch" onto, since we are returning a function and not providing the arguments here. While this is annoying, there isn't much we can do about it for this style. Let's see how style two compares. First I'm going to build some infrastructure for it:
+Firstly, we can see this is a bit more effort than the previous builders. This is because there is
+nothing for scala's inference to "latch" onto, since we are returning a function and not providing
+the arguments here. While this is annoying, there isn't much we can do about it for this style.
+Let's see how style two compares. First I'm going to build some infrastructure for it:
 
 ```scala
 trait ParserBuilder[T] {
@@ -311,7 +321,11 @@ object Sub extends ParserBuilder[(Expr, Expr) => Sub] {
 }
 ```
 
-Now, each of the companion objects for the AST nodes extend the `ParserBuilder` trait for the specific parser "interface" they were trying to match. They then provide the appropriate parser implementation. Notice how, this time, the explicit type annotation isn't needed (or rather, it's seen in one place rather than two places for `Mul`). Now, using the `<#` operator, we can make use of these object _themselves_ in the parser:
+Now, each of the companion objects for the AST nodes extend the `ParserBuilder` trait for the
+specific parser "interface" they were trying to match. They then provide the appropriate parser
+implementation. Notice how, this time, the explicit type annotation isn't needed (or rather, it's
+seen in one place rather than two places for `Mul`). Now, using the `<#` operator, we can make use
+of these object _themselves_ in the parser:
 
 ```scala
 object expressions {
@@ -338,7 +352,66 @@ object expressions {
 }
 ```
 
-This is our final parser which compiles fine, and tracks positions correctly. As we can see, all of the work we needed to handle the position tracking, AST node building, whitespace handling and lexing has all been abstracted elsewhere, leaving a clean core. For completeness, here's the entire file:
+#### A Quick Shortcut
+In the above definitions of the builders for `Add`, `Sub`, and `Neg` there is some redundant code
+at play. This is a little annoying, so is there a way to improve it slightly? Yes! Essentially,
+the `parser` for each of these objects is relying on the `apply` method of the object to map over
+the position. If we rewrite them to use `apply` directly we'll see a common pattern:
+
+```scala
+object Neg extends ParserBuilder[Expr => Neg] {
+    val parser = pos.map(p => apply(_)(p))
+}
+
+object Add extends ParserBuilder[(Expr, Expr) => Add] {
+    val parser = pos.map(p => apply(_, _)(p))
+}
+
+object Sub extends ParserBuilder[(Expr, Expr) => Sub] {
+    val parser = pos.map(p => apply(_, _)(p))
+}
+```
+
+It should be clear that these common patterns could be abstracted:
+
+```scala
+trait ParserBuilderPos1[T1, R] extends ParserBuilder[T1 => R] {
+    def apply(x: T1)(pos: (Int, Int)): R
+    val parser = pos.map(p => apply(_)(p))
+}
+trait ParserBuilderPos2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
+    def apply(x: T1, y: T2)(pos: (Int, Int)): R
+    val parser = pos.map(p => apply(_, _)(p))
+}
+```
+
+Now, since we know that each of these companion object is guaranteed to have an `apply` generated
+of the right type (because their companion classes are case classes), we can just extend these new
+traits and not have any implemention work to do:
+
+```scala
+object Add extends ParserBuilderPos2[Expr, Expr, Add]
+object Sub extends ParserBuilderPos2[Expr, Expr, Sub]
+object Neg extends ParserBuilderPos1[Expr, Neg]
+}
+```
+
+Neat! In the cases where we don't have position requirements, we can also write shortcuts that
+don't involve `pos`, here is an example:
+
+```scala
+trait ParserBuilder2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
+    def apply(x: T1, y: T2): R
+    val parser = pure(apply(_, _))
+}
+```
+
+### The Final Parser
+
+This is our final parser which compiles fine, and tracks positions correctly. As we can see, all of
+the work we needed to handle the position tracking, AST node building, whitespace handling and
+lexing has all been abstracted elsewhere, leaving a clean core. For completeness, here's the entire
+file:
 
 <details>
 <summary>The full completed parser</summary>
@@ -400,6 +473,14 @@ object ast {
         val parser: Parsley[T]
         final def <#(p: Parsley[_]): Parsley[T] = parser <* p
     }
+    trait ParserBuilderPos1[T1, R] extends ParserBuilder[T1 => R] {
+        def apply(x: T1)(pos: (Int, Int)): R
+        val parser = pos.map(p => apply(_)(p))
+    }
+    trait ParserBuilderPos2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
+        def apply(x: T1, y: T2)(pos: (Int, Int)): R
+        val parser = pos.map(p => apply(_, _)(p))
+    }
 
     object Let {
         def apply(bindings: =>Parsley[List[Binding]], x: =>Parsley[Expr]): Parsley[Let] =
@@ -410,19 +491,13 @@ object ast {
             pos <**> (v, x).zipped(Binding(_, _) _)
     }
 
-    object Add extends ParserBuilder[(Expr, Expr) => Add] {
-        val parser = pos.map(p => Add(_, _)(p))
-    }
+    object Add extends ParserBuilderPos2[Expr, Expr, Add]
     object Mul {
         def apply(op: =>Parsley[Unit]): Parsley[(Expr, Expr) => Mul] =
             pos.map[(Expr, Expr) => Mul](p => Mul(_, _)(p)) <* op
     }
-    object Sub extends ParserBuilder[(Expr, Expr) => Sub] {
-        val parser = pos.map(p => Sub(_, _)(p))
-    }
-    object Neg extends ParserBuilder[Expr => Neg] {
-        val parser = pos.map(p => Neg(_)(p))
-    }
+    object Sub extends ParserBuilderPos2[Expr, Expr, Sub]
+    object Neg extends ParserBuilderPos1[Expr, Neg]
     object Num {
         def apply(x: =>Parsley[Int]): Parsley[Num] = pos <**> x.map(Num(_) _)
     }
