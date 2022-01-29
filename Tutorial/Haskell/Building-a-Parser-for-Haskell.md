@@ -263,36 +263,46 @@ trait ParserBuilder[T] {
     val parser: Parsley[T]
     final def <#(p: Parsley[_]): Parsley[T] = parser <* p
 }
+trait ParserBuilder1[T1, R] extends ParserBuilder[T1 => R] {
+    def apply(x: T1): R
+    val parser = pure(apply(_))
+}
+trait ParserBuilder2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
+    def apply(x: T1, y: T2): R
+    val parser = pure(apply(_, _))
+}
 ```
 
-Let's start with the builders that use the `ParserBuilder` abstraction. These are, excluding a couple of them, all of the operators, and the singletons.
+I've included here two shortcut traits that will be used to define the builders without the extra
+boiler-plate. Let's start with the builders that use the `ParserBuilder` abstraction. These are,
+excluding a couple of them, all of the operators, and the singletons.
 
 ```scala
-object WeakApp extends ParserBuilder[(Expr, Expr1) => Expr] { val parser = pure(WeakApp(_, _)) }
-object Or extends ParserBuilder[(Expr2, Expr1) => Expr1] { val parser = pure(Or(_, _)) }
-object And extends ParserBuilder[(Expr3, Expr2) => Expr2] { val parser = pure(And(_, _)) }
-object Less extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Less(_, _)) }
-object LessEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(LessEqual(_, _)) }
-object Greater extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Greater(_, _)) }
-object GreaterEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(GreaterEqual(_, _)) }
-object Equal extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Equal(_, _)) }
-object NotEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(NotEqual(_, _)) }
-object Cons extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Cons(_, _)) }
-object Append extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Append(_, _)) }
-object Add extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Add(_, _)) }
-object Sub extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Sub(_, _)) }
-object Negate extends ParserBuilder[Expr6 => Expr6] { val parser = pure(Negate(_)) }
-object Mul extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Mul(_, _)) }
-object Div extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Div(_, _)) }
-object Exp extends ParserBuilder[(Expr9, Expr8) => Expr8] { val parser = pure(Exp(_, _)) }
-object Comp extends ParserBuilder[(Expr10, Expr9) => Expr9] { val parser = pure(Comp(_, _)) }
+object WeakApp extends ParserBuilder2[Expr, Expr1, Expr]
+object Or extends ParserBuilder2[Expr2, Expr1, Expr1]
+object And extends ParserBuilder2[Expr3, Expr2, Expr2]
+object Less extends ParserBuilder2[Expr4, Expr4, Expr3]
+object LessEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+object Greater extends ParserBuilder2[Expr4, Expr4, Expr3]
+object GreaterEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+object Equal extends ParserBuilder2[Expr4, Expr4, Expr3]
+object NotEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+object Cons extends ParserBuilder2[Expr5, Expr4, Expr4]
+object Append extends ParserBuilder2[Expr5, Expr4, Expr4]
+object Add extends ParserBuilder2[Expr5, Expr6, Expr5]
+object Sub extends ParserBuilder2[Expr5, Expr6, Expr5]
+object Negate extends ParserBuilder1[Expr6 => Expr6]
+object Mul extends ParserBuilder2[Expr7, Expr8, Expr7]
+object Div extends ParserBuilder2[Expr7, Expr8, Expr7]
+object Exp extends ParserBuilder2[Expr9, Expr8, Expr8]
+object Comp extends ParserBuilder2[Expr10, Expr9, Expr9]
 ```
 
 There's, again, nothing much to see here:
 
-* The case objects at the end now also extend the `ParserBuilder` for their supertype
-* Since none of these classes have position tracking, the parsers are just `pure`. This does
-  not impact performance
+* The case objects at the end now also extend the `ParserBuilderN` for their supertype
+* Since none of these classes have position tracking, the parsers are just `pure` (as seen in
+  `ParserBuilderN`'s definition). This does not impact performance.
 * The operators have to be careful to upcast to their super-type: otherwise the precedence table
   will complain that we can't produce, say, `Or`s from just an `Expr2` on its own. `Expr2 <: Expr1`, not a subtype of `Or`!
 
@@ -320,7 +330,7 @@ case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure
 case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
 case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
 case object UnitCon extends Term with PatNaked with ParserBuilder[Term with PatNaked] { val parser = pure(UnitCon) }
-object FunTy extends ParserBuilder[(Type_, Type) => Type] { val parser = pure(FunTy(_, _)) }
+object FunTy extends ParserBuilder2[Type_, Type, Type]
 
 object Lam {
     def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
@@ -1353,27 +1363,35 @@ object ast {
         val parser: Parsley[T]
         final def <#(p: Parsley[_]): Parsley[T] = parser <* p
     }
+    trait ParserBuilder1[T1, R] extends ParserBuilder[T1 => R] {
+        def apply(x: T1): R
+        val parser = pure(apply(_))
+    }
+    trait ParserBuilder2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
+        def apply(x: T1, y: T2): R
+        val parser = pure(apply(_, _))
+    }
 
-    object WeakApp extends ParserBuilder[(Expr, Expr1) => Expr] { val parser = pure(WeakApp(_, _)) }
-    object Or extends ParserBuilder[(Expr2, Expr1) => Expr1] { val parser = pure(Or(_, _)) }
-    object And extends ParserBuilder[(Expr3, Expr2) => Expr2] { val parser = pure(And(_, _)) }
-    object Less extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Less(_, _)) }
-    object LessEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(LessEqual(_, _)) }
-    object Greater extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Greater(_, _)) }
-    object GreaterEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(GreaterEqual(_, _)) }
-    object Equal extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(Equal(_, _)) }
-    object NotEqual extends ParserBuilder[(Expr4, Expr4) => Expr3] { val parser = pure(NotEqual(_, _)) }
-    object Cons extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Cons(_, _)) }
-    object Append extends ParserBuilder[(Expr5, Expr4) => Expr4] { val parser = pure(Append(_, _)) }
-    object Add extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Add(_, _)) }
-    object Sub extends ParserBuilder[(Expr5, Expr6) => Expr5] { val parser = pure(Sub(_, _)) }
-    object Negate extends ParserBuilder[Expr6 => Expr6] { val parser = pure(Negate(_)) }
-    object Mul extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Mul(_, _)) }
-    object Div extends ParserBuilder[(Expr7, Expr8) => Expr7] { val parser = pure(Div(_, _)) }
-    object Exp extends ParserBuilder[(Expr9, Expr8) => Expr8] { val parser = pure(Exp(_, _)) }
-    object Comp extends ParserBuilder[(Expr10, Expr9) => Expr9] { val parser = pure(Comp(_, _)) }
+    object WeakApp extends ParserBuilder2[Expr, Expr1, Expr]
+    object Or extends ParserBuilder2[Expr2, Expr1, Expr1]
+    object And extends ParserBuilder2[Expr3, Expr2, Expr2]
+    object Less extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object LessEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object Greater extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object GreaterEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object Equal extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object NotEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
+    object Cons extends ParserBuilder2[Expr5, Expr4, Expr4]
+    object Append extends ParserBuilder2[Expr5, Expr4, Expr4]
+    object Add extends ParserBuilder2[Expr5, Expr6, Expr5]
+    object Sub extends ParserBuilder2[Expr5, Expr6, Expr5]
+    object Negate extends ParserBuilder1[Expr6 => Expr6]
+    object Mul extends ParserBuilder2[Expr7, Expr8, Expr7]
+    object Div extends ParserBuilder2[Expr7, Expr8, Expr7]
+    object Exp extends ParserBuilder2[Expr9, Expr8, Expr8]
+    object Comp extends ParserBuilder2[Expr10, Expr9, Expr9]
 
-    object FunTy extends ParserBuilder[(Type_, Type) => Type] { val parser = pure(FunTy(_, _)) }
+    object FunTy extends ParserBuilder2[Type_, Type, Type]
 
     object Lam {
         def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
@@ -1421,7 +1439,7 @@ object ast {
         def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
             (pats, guard, rhs).zipped((p, g, e) => Clause(_, p, g, e))
     }
-    object PatCons extends ParserBuilder[(PatParen, Pat) => Pat] { val parser = pure(PatCons(_, _)) }
+    object PatCons extends ParserBuilder2[PatParen, Pat, Pat]
     object PatList extends PatNaked {
         def apply(xs: Parsley[List[Pat]]): Parsley[PatList] = xs.map(PatList(_))
     }
