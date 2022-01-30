@@ -158,7 +158,7 @@ def lift2[A, B, C](f: (A, B) => C, p: Parsley[A], q: Parsley[B]): Parsley[C]
 // pairs p and q's results together
 p <~> q = lift2[A, B, (A, B)]((_, _), p, q)
 // adds the result of p onto the list result of ps
-p <::> ps = lift2[A, List[A], List[A]](_ :: _, p q)
+p <::> ps = lift2[A, List[A], List[A]](_ :: _, p, ps)
 // applies a function from pf onto the value from px
 pf <*> px = lift2[A => B, A, B]((f, x) => f(x), pf, px)
 ...
