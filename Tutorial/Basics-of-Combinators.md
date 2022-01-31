@@ -674,7 +674,7 @@ onlyMatching.parse("(((()))(()()(()))") // fails
 
 There's a bit to unpack here! Firstly, the type ascription here on `matching` isn't optional: when
 we write recursive parsers, at least one thing in the recursive _group_ needs to have a type, since
-scala cannot infer the types of recursive functions (or in this case values). The `lazy` keyword
+Scala cannot infer the types of recursive functions (or in this case values). The `lazy` keyword
 here makes the `matching` parser only evaluated on demand. In this case that will be in the
 `onlyMatching` parser, which is only a `val`. The reason this is important is that it means that
 the reference to `matching` _inside_ the parser isn't forced immediately, causing an infinite loop.
@@ -702,7 +702,7 @@ in the words of scalac. But when writing recursive parsers with multiple parts y
 defined locally in a function or as attributes of a class. Indeed, the above example is fine if
 `p` and `q` are both attributes of a class, even without `lazy val`!
 
-**Much** more importantly, however is noticing that when parsers _are_ recursive, they absolutely
+**Much** more importantly, however, is noticing that when parsers _are_ recursive, they absolutely
 **must** be references (i.e. `val`). A recursive parser using `def` _will_, without question,
 infinite loop. This is because Parsley will need the recursive point to be the same physical object
 as the original definition. When using a `def`, each time recursion is encountered it will create
@@ -864,7 +864,7 @@ notation sparingly, however: the backwards application makes it a little trickie
 in the brackets. Try to only use it when you only have _small_ parsers as arguments and `lift` when
 it works fine.
 
-The parser itself has a close resemblance to the original grammar just with the extra
+The parser itself has a close resemblance to the original grammar, just with the extra
 processing of the result. Notice, of course, that because `expr`, `term` and `not` are
 self-recursive, they all need explicit type signatures, and have been marked as `lazy`. This also
 allows me to use `atom` before it's defined in the lazy `not`. However, as I mentioned before, this
@@ -949,10 +949,10 @@ def many[A](p: =>Parsley[A]): Parsley[List[A]] = {
 The definition isn't so complex, but comparing it with the Haskell equivalent in the comments does
 shed light on what extra things we need to be careful of here. The first is noticing that the argument
 `p` has been marked as `=>Parsley[A]`. This is because, like all of Parsley's combinators, we ideally
-want the argument to be lazy: this is what `=>A` means (except unlike haskell, the argument isn't
+want the argument to be lazy: this is what `=>A` means (except unlike Haskell, the argument isn't
 memoised). Then we can see the familar `lazy val` with explicit type signature that we expect from
-recursive parsers by now. What might seem a bit strange, however, is why I have even created the `go`
-value at all? You might ask "well why not something like this:"
+recursive parsers by now. What might seem a bit strange, however, is why I created the `go` value in
+the first place. You may be tempted to write something like this instead:
 
 ```scala
 import parsley.Parsley, Parsley._
@@ -973,7 +973,7 @@ useful, but this is certainly out of scope for this page!
 #### Takeaways
 * Recursive parsers are where the real work happens
 * Using `lazy val` with any parser that is recursive is the safest way of writing them
-* Recursive parsers needs explicit types, as Scala can't infer them
+* Recursive parsers need explicit types, as Scala can't infer them
 * Parameterised recursion must be avoided: if the argument doesn't change then hoist it out!
 * With expression grammars in particular, we should be mindful about the adverse effects of
   backtracking
