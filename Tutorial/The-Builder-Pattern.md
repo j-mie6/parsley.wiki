@@ -228,11 +228,22 @@ object ast {
 ```
 
 Notice how the structure of the new `apply` methods mirror the shape and type of the companion
-class' constructor. Now, we can just use the `apply` methods in the main parser, and leave the
-work of building the data in here. This has a really nice advantage: if we decide we want to
-remove the position tracking for a node, or add it in for another, we don't need to change the
-main parser _at all_, we just need to update the apply method! The main parser itself now looks
-like this:
+class' constructor: where `Binding` requires a `String`, a `LetExpr` and a position, `Binding.apply`
+requires a `Parsley[String]` and a `Parsley[LetExpr]`. Notice that the position is absent from the
+builder: this is the entire point! If we need to remove the position (or add a position to an
+existing node), we only need to make the change in the `apply` method:
+
+```scala
+pos <**> (v, x).lazyZipped(Binding(_, _) _) ===> (v, x).lazyZipped(Binding(_, _))
+```
+
+This makes it really easy to change!
+
+Now we can just use the `apply` methods in the main parser, and leave the
+work of building the data to the `apply` itself. The advantage, as I alluded to above, is that
+whether or not a position is required for a given node is not _at all_ visible to the parser that
+uses its builder: the builder is the only place where this needs to be handled. The main parser
+itself now looks like this:
 
 ```scala
 object expressions {
@@ -261,8 +272,9 @@ object expressions {
 
 As you can see, _very_ little has changed. In fact, it's actually gotten slightly _nicer_. We no
 longer need to worry about `map` or `lift` inside this parser, and can focus more on the
-structure itself. This parser doesn't quite yet compile though, because we still haven't tackled
-the operators in `precedence`.
+structure itself. Just to make it **very** clear: if we change our requirements for which nodes do
+and do not require positions, this parser will **not change** in the slightest. The parser doesn't
+quite yet compile though, because we still haven't tackled the operators in `precedence`.
 
 ### Builders for Precedence Ops
 There are a couple of different ways we can implement a builder pattern for the operators:
