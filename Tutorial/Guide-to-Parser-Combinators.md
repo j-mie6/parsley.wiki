@@ -100,7 +100,7 @@ this may change your perspective.
 By this point, you'll have covered a lot of information:
 
 * Basics of what combinators are and what they are built from
-* Cleanly handing expressions with varying precedence and associativies
+* Cleanly handing expressions with varying precedence and associativities
 * How to correctly deal with whitespace
 * How to cleanly factor out lexing logic
 * How to abstract away the construction of a resulting AST from the grammar
