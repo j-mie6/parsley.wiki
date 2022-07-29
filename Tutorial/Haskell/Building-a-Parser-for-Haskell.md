@@ -1,4 +1,4 @@
-***Note that this page is in the middle of a transition from the old terminology of "Parser Builders" to the new terminology of "Parser Bridges", "bridge constructors", and "bridge template traits.***
+***Note that this page is in the middle of a transition from the old terminology of "Parser Builders" to the new terminology of "Parser Bridges", "bridge constructors", and "bridge template traits".***
 
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
