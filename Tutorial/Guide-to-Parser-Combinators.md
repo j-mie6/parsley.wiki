@@ -80,7 +80,7 @@ needed to write parsers, its usefulness, even for just handling whitespace, can'
 understated. It's not always the right tool for the job though, so definitely don't disregard
 all the lessons presented before it!
 
-#### The Builder Pattern (_introduces position tracking with_ `line`_,_ `col`_, and_ `pos`)
+#### The _Parser Bridges_ Pattern (_introduces position tracking with_ `line`_,_ `col`_, and_ `pos`)
 This page takes a huge leap forward in terms of how parsers are designed and integrated with
 the Abstract Syntax Trees they so often produce. An important (and often overlooked) aspect of
 parsing with combinators is how position information in the parser is preserved in the
@@ -88,7 +88,7 @@ generated structure. In my experience, I've found this is often done as an after
 the programmer realises that the information is important: for instance, when performing
 Semantic Analysis in a compiler... And, usually, its introduction makes a complete mess of an otherwise nice looking parser.
 
-The joy of the Builder pattern, which this page introduces, is that it separates the building
+The joy of the _Parser Bridges_ pattern, which this page introduces, is that it separates the building
 of the AST during parsing from whether or not that AST node needs position information, or
 indeed the mechanics of putting together the components in the right way. This separation
 creates a pleasant cleanliness in the main body of the grammar, which by this point now retains
