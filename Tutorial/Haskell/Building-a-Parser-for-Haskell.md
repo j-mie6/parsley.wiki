@@ -1243,8 +1243,6 @@ this parser later in the series: we've got to add better error messages, and dea
 indentation-sensitive off-side rule! Here's the full source post-optimisation of the parser, lexer,
 and AST.
 
-***Note that this code is in the middle of a transition from the old terminology of "Parser Bridges" to the new terminology of "Parser Bridge", "bridge constructors", and "generic bridge traits".***
-
 <details>
 <summary>The final source code</summary>
 <p>
@@ -1253,8 +1251,38 @@ and AST.
 import parsley.Parsley, Parsley._
 import scala.language.implicitConversions
 
+object genericbridges {
+    import parsley.implicits.zipped.{Zipped2, Zipped3}
+    trait ParserSingletonBridge[+A] {
+        def con: A
+        def <#(op: =>Parsley[_]): Parsley[A] = op #> con
+    }
+
+    trait ParserBridge0[R] extends ParserSingletonBridge[R] { this: R =>
+        final override def con: R = this
+    }
+
+    trait ParserBridge1[-A, +B] extends ParserSingletonBridge[A => B] {
+        def apply(x: A): B
+        def apply(x: =>Parsley[A]): Parsley[B] = x.map(this.con)
+        override final def con: A => B = this.apply(_)
+    }
+
+    trait ParserBridge2[-A, -B, +C] extends ParserSingletonBridge[(A, B) => C] {
+        def apply(x: A, y: B): C
+        def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] = (x, y).zipped(this.con)
+        override final def con: (A, B) => C = this.apply(_, _)
+    }
+
+    trait ParserBridge3[-A, -B, -C, +D] extends ParserSingletonBridge[(A, B, C) => D] {
+        def apply(x: A, y: B, z: C): D
+        def apply(x: =>Parsley[A], y: =>Parsley[B], z: =>Parsley[C]): Parsley[D] = (x, y, z).zipped(this.con)
+        override final def con: (A, B, C) => D = this.apply(_, _, _)
+    }
+}
+
 object ast {
-    import parsley.implicits.zipped.{Zipped2, Zipped3, Zipped4}
+    import genericbridges._
     case class HaskellProgram(lines: List[ProgramUnit])
     sealed trait ProgramUnit
     case class Data(id: ConId, tys: List[VarId], cons: List[Con]) extends ProgramUnit
@@ -1268,28 +1296,28 @@ object ast {
     sealed trait PatParen extends Pat
     case class PatApp(con: PatCon, args: List[PatNaked]) extends PatParen
     sealed trait PatNaked extends PatParen
-    case object NilCon extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(NilCon) }
-    case object Wild extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(Wild) }
+    case object NilCon extends PatNaked with ParserBridge0[PatNaked]
+    case object Wild extends PatNaked with ParserBridge0[PatNaked]
     case class NestedPat(pat: Pat) extends PatNaked
     case class PatTuple(xs: List[Pat]) extends PatNaked
     case class PatList(xs: List[Pat]) extends PatNaked
     sealed trait PatCon extends PatNaked
-    case object ConsCon extends PatCon with ParserBuilder[PatCon] { val parser = pure(ConsCon) }
+    case object ConsCon extends PatCon with ParserBridge0[PatCon]
 
     sealed trait Type
     case class FunTy(argTy: Type_, resTy: Type) extends Type
     sealed trait Type_ extends Type
     case class TyApp(tyF: Type_, tyX: TyAtom) extends Type_
     sealed trait TyAtom extends Type_
-    case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
+    case object UnitTy extends TyAtom with ParserBridge0[TyAtom]
     case class ListTy(ty: Type) extends TyAtom
     case class TupleTy(tys: List[Type]) extends TyAtom
     // This is needed if we want to maximise the well-typedness of the parser
     // For a parser as big as this one, it's definitely desirable: we can always
     // weaken the types later if we want to!
     case class ParenTy(ty: Type) extends TyAtom
-    case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
-    case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
+    case object ListConTy extends TyAtom with ParserBridge0[TyAtom]
+    case object FunConTy extends TyAtom with ParserBridge0[TyAtom]
     case class TupleConTy(arity: Int) extends TyAtom
 
     // We'll model this layer by layer, to maximise the flexiblity whilst maintaining
@@ -1337,7 +1365,7 @@ object ast {
     sealed trait Term extends Expr10_
     case class ConId(v: String) extends Term with PatCon with TyAtom
     case class VarId(v: String) extends Term with PatNaked with TyAtom
-    case object UnitCon extends Term with PatNaked with ParserBuilder[Term with PatNaked] { val parser = pure(UnitCon) }
+    case object UnitCon extends Term with PatNaked with ParserBridge0[Term with PatNaked]
     case class TupleCon(arity: Int) extends Term with PatCon
     case class ParensVal(x: Expr) extends Term
     case class TupleLit(xs: List[Expr]) extends Term
@@ -1350,129 +1378,80 @@ object ast {
     case class HsDouble(x: Double) extends Literal
 
     // Bridges
-    trait ParserBuilder[T] {
-        val parser: Parsley[T]
-        final def <#(p: Parsley[_]): Parsley[T] = parser <* p
-    }
-    trait ParserBuilder1[T1, R] extends ParserBuilder[T1 => R] {
-        def apply(x: T1): R
-        val parser = pure(apply(_))
-    }
-    trait ParserBuilder2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
-        def apply(x: T1, y: T2): R
-        val parser = pure(apply(_, _))
-    }
+    object WeakApp extends ParserBridge2[Expr, Expr1, Expr]
+    object Or extends ParserBridge2[Expr2, Expr1, Expr1]
+    object And extends ParserBridge2[Expr3, Expr2, Expr2]
+    object Less extends ParserBridge2[Expr4, Expr4, Expr3]
+    object LessEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+    object Greater extends ParserBridge2[Expr4, Expr4, Expr3]
+    object GreaterEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+    object Equal extends ParserBridge2[Expr4, Expr4, Expr3]
+    object NotEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+    object Cons extends ParserBridge2[Expr5, Expr4, Expr4]
+    object Append extends ParserBridge2[Expr5, Expr4, Expr4]
+    object Add extends ParserBridge2[Expr5, Expr6, Expr5]
+    object Sub extends ParserBridge2[Expr5, Expr6, Expr5]
+    object Negate extends ParserBridge1[Expr6, Expr6]
+    object Mul extends ParserBridge2[Expr7, Expr8, Expr7]
+    object Div extends ParserBridge2[Expr7, Expr8, Expr7]
+    object Exp extends ParserBridge2[Expr9, Expr8, Expr8]
+    object Comp extends ParserBridge2[Expr10, Expr9, Expr9]
 
-    object WeakApp extends ParserBuilder2[Expr, Expr1, Expr]
-    object Or extends ParserBuilder2[Expr2, Expr1, Expr1]
-    object And extends ParserBuilder2[Expr3, Expr2, Expr2]
-    object Less extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object LessEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object Greater extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object GreaterEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object Equal extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object NotEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-    object Cons extends ParserBuilder2[Expr5, Expr4, Expr4]
-    object Append extends ParserBuilder2[Expr5, Expr4, Expr4]
-    object Add extends ParserBuilder2[Expr5, Expr6, Expr5]
-    object Sub extends ParserBuilder2[Expr5, Expr6, Expr5]
-    object Negate extends ParserBuilder1[Expr6 => Expr6]
-    object Mul extends ParserBuilder2[Expr7, Expr8, Expr7]
-    object Div extends ParserBuilder2[Expr7, Expr8, Expr7]
-    object Exp extends ParserBuilder2[Expr9, Expr8, Expr8]
-    object Comp extends ParserBuilder2[Expr10, Expr9, Expr9]
+    object FunTy extends ParserBridge2[Type_, Type, Type]
 
-    object FunTy extends ParserBuilder2[Type_, Type, Type]
+    object Lam extends ParserBridge2[List[Pat], Expr, Lam]
+    object Let extends ParserBridge2[Clause, Expr, Let]
+    object If extends ParserBridge3[Expr, Expr, Expr, If]
+    object Case extends ParserBridge2[Expr, List[Alt], Case]
+    object Alt extends ParserBridge2[Pat, Expr, Alt]
+    object ConId extends ParserBridge1[String, ConId]
+    object VarId extends ParserBridge1[String, VarId]
+    object TupleCon extends ParserBridge1[Int, TupleCon]
+    object ListLit extends ParserBridge1[List[Expr], ListLit]
+    object HsString extends ParserBridge1[String, HsString]
+    object HsChar extends ParserBridge1[Char, HsChar]
+    object Data extends ParserBridge3[ConId, List[VarId], List[Con], Data]
+    object Con extends ParserBridge2[ConId, List[TyAtom], Con]
+    object Decl extends ParserBridge1[Type, VarId => Decl] {
+        def apply(ty: Type): VarId => Decl = Decl(_, ty)
+    }
+    object Clause extends ParserBridge3[List[PatNaked], Option[Expr], Expr, VarId => Clause] {
+        def apply(pats: List[PatNaked], guard: Option[Expr], rhs: Expr): VarId => Clause = Clause(_, pats, guard, rhs)
+    }
+    object PatCons extends ParserBridge2[PatParen, Pat, Pat]
+    object PatList extends ParserBridge1[List[Pat], PatList]
+    object TupleConTy extends ParserBridge1[Int, TupleConTy]
+    object ListTy extends ParserBridge1[Type, ListTy]
 
-    object Lam {
-        def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
-    }
-    object Let {
-        def apply(binding: Parsley[Clause], in: Parsley[Expr]): Parsley[Let] = (binding, in).zipped(Let(_, _))
-    }
-    object If {
-        def apply(cond: Parsley[Expr], thenExpr: Parsley[Expr], elseExpr: Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).zipped(If(_, _, _))
-    }
-    object Case {
-        def apply(scrutinee: Parsley[Expr], cases: Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).zipped(Case(_, _))
-    }
-    object Alt {
-        def apply(pat: Parsley[Pat], body: Parsley[Expr]): Parsley[Alt] = (pat, body).zipped(Alt(_, _))
-    }
-    object ConId {
-        def apply(v: Parsley[String]): Parsley[ConId] = v.map(ConId(_))
-    }
-    object VarId {
-        def apply(v: Parsley[String]): Parsley[VarId] = v.map(VarId(_))
-    }
-    object TupleCon {
-        def apply(arity: Parsley[Int]): Parsley[TupleCon] = arity.map(TupleCon(_))
-    }
-    object ListLit {
-        def apply(xs: Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
-    }
-    object HsString {
-        def apply(s: Parsley[String]): Parsley[HsString] = s.map(HsString(_))
-    }
-    object HsChar {
-        def apply(c: Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
-    }
-    object Data {
-        def apply(id: Parsley[ConId], tys: Parsley[List[VarId]], cons: Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).zipped(Data(_, _, _))
-    }
-    object Con {
-        def apply(id: Parsley[ConId], tys: Parsley[List[TyAtom]]): Parsley[Con] = (id, tys).zipped(Con(_, _))
-    }
-    object Decl {
-        def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => Decl(_, t))
-    }
-    object Clause {
-        def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
-            (pats, guard, rhs).zipped((p, g, e) => Clause(_, p, g, e))
-    }
-    object PatCons extends ParserBuilder2[PatParen, Pat, Pat]
-    object PatList extends PatNaked {
-        def apply(xs: Parsley[List[Pat]]): Parsley[PatList] = xs.map(PatList(_))
-    }
-    object TupleConTy {
-        def apply(arity: Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
-    }
-    object ListTy {
-        def apply(ty: Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
-    }
-
-    object NestedPatOrPatTuple {
-        def apply(ps: Parsley[List[Pat]]): Parsley[PatNaked] = ps.map {
+    object NestedPatOrPatTuple extends ParserBridge1[List[Pat], PatNaked] {
+        def apply(ps: List[Pat]): PatNaked = ps match {
             case List(p) => NestedPat(p)
             case ps => PatTuple(ps)
         }
     }
 
-    object ParenTyOrTupleTy {
-        def apply(tys: Parsley[List[Type]]): Parsley[TyAtom] = tys.map {
+    object ParenTyOrTupleTy extends ParserBridge1[List[Type], TyAtom] {
+        def apply(tys: List[Type]): TyAtom = tys match {
             case List(ty) => ParenTy(ty)
             case tys => TupleTy(tys)
         }
     }
 
-    object TupleLitOrParensVal {
-        def apply(xs: Parsley[List[Expr]]): Parsley[Term] = xs.map {
+    object TupleLitOrParensVal extends ParserBridge1[List[Expr], Term] {
+        def apply(xs: List[Expr]): Term = xs match {
             case List(x) => ParensVal(x)
             case xs => TupleLit(xs)
         }
     }
 
-    object HsIntOrDouble {
-        def apply(x: Parsley[Either[Int, Double]]): Parsley[Literal] = x.map {
-            case Left(n) => HsInt(n)
-            case Right(f) => HsDouble(f)
-        }
+    object HsIntOrDouble extends ParserBridge1[Either[Int, Double], Literal] {
+        def apply(x: Either[Int, Double]): Literal = x.fold(HsInt, HsDouble)
     }
 
-    object PatAppIfNonEmpty {
-        def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatParen] = (con, args).zipped.map {
-            case (con, Nil) => con
-            case (con, args) => PatApp(con, args)
+    object PatAppIfNonEmpty extends ParserBridge2[PatCon, List[PatNaked], PatParen] {
+        def apply(con: PatCon, args: List[PatNaked]): PatParen = args match {
+            case Nil => con
+            case args => PatApp(con, args)
         }
     }
 }
