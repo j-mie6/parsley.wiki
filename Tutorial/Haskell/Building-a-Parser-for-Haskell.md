@@ -1,5 +1,3 @@
-***Note that this page is in the middle of a transition from the old terminology of "Parser Builders" to the new terminology of "Parser Bridge", "bridge constructors", and "generic bridge traits".***
-
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
 deceptively simple looking language, but is actually a minefield of ambiguous parses and the
@@ -130,13 +128,13 @@ identifier of the correct type and then, like usual, verifies it isn't a keyword
 lowercase case only, all Haskell keywords are lowercase). I've exposed `INT_OR_FLOAT` to our interface here, since it prevents any backtracking required by `INTEGER | FLOAT`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
 ensure it consumes whitespace! The reason I have picked the shouty-case names is to mimic how tokens sometimes look in grammars. This is purely stylistic, but will help us distinguish between parts of our parser and the primitives of our lexer.
 
-## The AST + Builder Pattern
+## The AST + _Parser Bridge_ Pattern
 Now it's time to build the AST for our Haskell Parser to return. Since we'll be using the
-Builder pattern anyway, I get a choice about whether or not I want position tracking for each
+_Parser Bridge_ pattern anyway, I get a choice about whether or not I want position tracking for each
 node in the tree. Just to keep the AST looking simple, I'll not track anything. Of course, if I
-did change my mind, I could do it here in each individual builder. More interesting will be
-what builder shapes I pick for each of the AST nodes. Let's start by just outlining the
-datatypes themselves and why they are how they are:
+did change my mind, I could do it here by changing which generic bridge trait is used. More
+interesting will be what bridge constructor shapes I pick for each of the AST nodes. Let's start by
+just outlining the datatypes themselves and why they are how they are:
 
 ```scala
 object ast {
@@ -249,173 +247,166 @@ guide for us, and in fact it will also ensure that we can't get the precedence t
 consequence, as we'll see later, is we will be forced to use `SOps` instead of `Ops` in the
 precedence tables.
 
-### The Builders
-Next up, we can define the builders for each of these AST nodes, the only annoyance being that
-because they are supposed to be _companion objects_ to the classes, they have to be defined in
-the same file. We could get around this by creating a separate builders object and not
-importing the AST in the parser object, but this will quickly fall apart as soon as we need to
-be explicit with our type annotations for the parser (we'd need to start renaming imported
-things from one of the objects to compensate). So I will define the builders in the same place
-as the AST nodes. Note that, when an AST node is already a `case object`, we can't give it a
-companion object, so this forms a good candidate to just extend `ParserBuilder`. Since Parsley
-does not define `ParserBuilder` I'll again leave it here:
+### The Bridges
+Next up, we can define the bridge constructors for each of these AST nodes, the only annoyance being
+that because they are supposed to be _companion objects_ to the classes, they have to be defined in
+the same file. We could get around this by creating a separate bridge objects and not
+importing the AST in the parser object, but for simplicity I won't do that here and the bridge
+constructors will be in the companion objects of the AST nodes. Note that, when an AST node is
+already a `case object`, we can't give it a companion object, so this forms a good candidate to just
+extend `ParserSingletonBridge`. Since Parsley does not define the generic bridge traits I'll again
+leave them here:
 
 ```scala
-trait ParserBuilder[T] {
-    val parser: Parsley[T]
-    final def <#(p: Parsley[_]): Parsley[T] = parser <* p
+trait ParserSingletonBridge[+A] {
+    def con: A
+    def <#(op: =>Parsley[_]): Parsley[A] = op #> con
 }
-trait ParserBuilder1[T1, R] extends ParserBuilder[T1 => R] {
-    def apply(x: T1): R
-    val parser = pure(apply(_))
+
+trait ParserSingletonBridgePos[+A] {
+    def con(pos: (Int, Int)): A
+    def <#(op: =>Parsley[_]): Parsley[A] = pos.map(this.con(_)) <* op
 }
-trait ParserBuilder2[T1, T2, R] extends ParserBuilder[(T1, T2) => R] {
-    def apply(x: T1, y: T2): R
-    val parser = pure(apply(_, _))
+
+trait ParserBridge1[-A, +B] extends ParserSingletonBridge[A => B] {
+    def apply(x: A): B
+    def apply(x: =>Parsley[A]): Parsley[B] = x.map(con)
+    override final def con: A => B = this.apply(_)
 }
+
+trait ParserBridge2[-A, -B, +C] extends ParserSingletonBridge[(A, B) => C] {
+    def apply(x: A, y: B): C
+    def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] = (x, y).lazyZipped(con)
+    override final def con: (A, B) => C = this.apply(_, _)
+}
+
+// and ParserBridge3 and ParserBridge4
+
+trait ParserBridgePos1[-A, +B] extends ParserSingletonBridgePos[A => B] {
+    def apply(x: A)(pos: (Int, Int)): B
+    def apply(x: =>Parsley[A]): Parsley[B] = pos <**> x.map(this.apply(_) _)
+    override final def con(pos: (Int, Int)): A => B = this.apply(_)(pos)
+}
+
+trait ParserBridgePos2[-A, -B, +C] extends ParserSingletonBridgePos[(A, B) => C] {
+    def apply(x: A, y: B)(pos: (Int, Int)): C
+    def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] =
+        pos <**> (x, y).lazyZipped(this.apply(_, _) _)
+    override final def con(pos: (Int, Int)): (A, B) => C = this.apply(_, _)(pos)
+}
+
+// and ParserBridgePos3 and ParserBridgePos4
 ```
 
-I've included here two shortcut traits that will be used to define the builders without the extra
-boiler-plate. Let's start with the builders that use the `ParserBuilder` abstraction. These are,
-excluding a couple of them, all of the operators, and the singletons.
+Just to re-iterate how these generic bridge traits work, here are the companion objects
+for the operators that form the expression hierarchy:
 
 ```scala
-object WeakApp extends ParserBuilder2[Expr, Expr1, Expr]
-object Or extends ParserBuilder2[Expr2, Expr1, Expr1]
-object And extends ParserBuilder2[Expr3, Expr2, Expr2]
-object Less extends ParserBuilder2[Expr4, Expr4, Expr3]
-object LessEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-object Greater extends ParserBuilder2[Expr4, Expr4, Expr3]
-object GreaterEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-object Equal extends ParserBuilder2[Expr4, Expr4, Expr3]
-object NotEqual extends ParserBuilder2[Expr4, Expr4, Expr3]
-object Cons extends ParserBuilder2[Expr5, Expr4, Expr4]
-object Append extends ParserBuilder2[Expr5, Expr4, Expr4]
-object Add extends ParserBuilder2[Expr5, Expr6, Expr5]
-object Sub extends ParserBuilder2[Expr5, Expr6, Expr5]
-object Negate extends ParserBuilder1[Expr6 => Expr6]
-object Mul extends ParserBuilder2[Expr7, Expr8, Expr7]
-object Div extends ParserBuilder2[Expr7, Expr8, Expr7]
-object Exp extends ParserBuilder2[Expr9, Expr8, Expr8]
-object Comp extends ParserBuilder2[Expr10, Expr9, Expr9]
+object WeakApp extends ParserBridge2[Expr, Expr1, Expr]
+object Or extends ParserBridge2[Expr2, Expr1, Expr1]
+object And extends ParserBridge2[Expr3, Expr2, Expr2]
+object Less extends ParserBridge2[Expr4, Expr4, Expr3]
+object LessEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+object Greater extends ParserBridge2[Expr4, Expr4, Expr3]
+object GreaterEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+object Equal extends ParserBridge2[Expr4, Expr4, Expr3]
+object NotEqual extends ParserBridge2[Expr4, Expr4, Expr3]
+object Cons extends ParserBridge2[Expr5, Expr4, Expr4]
+object Append extends ParserBridge2[Expr5, Expr4, Expr4]
+object Add extends ParserBridge2[Expr5, Expr6, Expr5]
+object Sub extends ParserBridge2[Expr5, Expr6, Expr5]
+object Negate extends ParserBridge1[Expr6, Expr6]
+object Mul extends ParserBridge2[Expr7, Expr8, Expr7]
+object Div extends ParserBridge2[Expr7, Expr8, Expr7]
+object Exp extends ParserBridge2[Expr9, Expr8, Expr8]
+object Comp extends ParserBridge2[Expr10, Expr9, Expr9]
 ```
 
 There's, again, nothing much to see here:
 
-* The case objects at the end now also extend the `ParserBuilderN` for their supertype
-* Since none of these classes have position tracking, the parsers are just `pure` (as seen in
-  `ParserBuilderN`'s definition). This does not impact performance.
+* The companion objects now extend the `ParserBridgeN` for their supertype
 * The operators have to be careful to upcast to their super-type: otherwise the precedence table
   will complain that we can't produce, say, `Or`s from just an `Expr2` on its own. `Expr2 <: Expr1`, not a subtype of `Or`!
 
-The rest of the builders are straight forward, so I'll include them in a spoiler
-below, since they are pretty mechanical, like those we've already seen. Again, we could omit the
-builders in this parser, since we aren't interested in position information: but it would be a
-pain to change later if we change our minds. Notably though, there are two AST nodes I'm _not_
-going to give builders to: `StrongApp`, `TyApp`. If you look at the grammar, you'll see that the
-two relevant rules are both just `many`-like. Another option for these datatypes would have been
-to have taken a `List` of the sub-parses. But, morally, Haskell function applications are done one
-at a time so I've not flattened the structure, and as we'll see, we'll use a `reduce` to handle
-these cases. In reality, providing a position to either of these two nodes is quite difficult,
-because they are actually both delimited by `' '`, so there really isn't a sensible position to
-latch on to.
+In addition to the generic bridge traits we've already seen, I also want to introduce two more:
+
+```scala
+trait ParserBridge0[A] extends ParserSingletonBridge[A] { this: A =>
+    override final def con: A = this
+}
+
+trait ParserBridgePos0[+A] extends ParserSingletonBridgePos[A] {
+    def apply()(pos: (Int, Int)): A
+    override final def con(pos: (Int, Int)): A = this.apply()(pos)
+}
+```
+
+These are designed to reduce the boilerplate for "true singletons"
+in the grammar, of which there are some for this parser. This requires an obscure feature
+from Scala called a "self-type", which allows for a trait to specify what kind of classes or
+traits it must be mixed into. In this case, when a class `Foo` extends `ParserBridgePos0[Foo]`,
+this satisfies `ParserBridgePos0[A]` requirement that the type it is mixed into (in this case `Foo`)
+is a subtype of `A` (`Foo <: Foo` trivially). This will be useful for a few nodes within the AST,
+namely:
+
+```scala
+case object NilCon extends PatNaked with ParserBridge0[PatNaked]
+case object Wild extends PatNaked with ParserBridge0[PatNaked]
+case object ConsCon extends PatCon with ParserBridge0[PatCon]
+case object UnitTy extends TyAtom with ParserBridge0[TyAtom]
+case object ListConTy extends TyAtom with ParserBridge0[TyAtom]
+case object FunConTy extends TyAtom with ParserBridge0[TyAtom]
+case object UnitCon extends Term with PatNaked with ParserBridge0[Term with PatNaked]
+```
+
+These are all nodes in the AST that are singletons, so these are all `case object`s as opposed to
+the companion objects we've been working with up to this point.
+
+The rest of the bridges are straight forward, so I'll include them in a spoiler
+below, since they are pretty mechanical, like those we've already seen. Notably though, there are
+two AST nodes I'm _not_ going to give bridge constructors to: `StrongApp`, `TyApp`. If you look at
+the grammar, you'll see that the two relevant rules are both just `many`-like. Another option for
+these datatypes would have been to have taken a `List` of the sub-parses. But, morally, Haskell
+function applications are done one at a time so I've not flattened the structure, and as we'll see,
+we'll use a `reduce` to handle these cases. In reality, providing a position to either of these two
+nodes is quite difficult, because they are actually both delimited by `' '`, so there really isn't a
+sensible position to latch on to.
 
 <details>
-<summary>The remainder of the builders</summary>
+<summary>The remainder of the bridges</summary>
 <p>
 
 ```scala
-case object NilCon extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(NilCon) }
-case object Wild extends PatNaked with ParserBuilder[PatNaked] { val parser = pure(Wild) }
-case object ConsCon extends PatCon with ParserBuilder[PatCon] { val parser = pure(ConsCon) }
-case object UnitTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(UnitTy) }
-case object ListConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(ListConTy) }
-case object FunConTy extends TyAtom with ParserBuilder[TyAtom] { val parser = pure(FunConTy) }
-case object UnitCon extends Term with PatNaked with ParserBuilder[Term with PatNaked] { val parser = pure(UnitCon) }
 object FunTy extends ParserBuilder2[Type_, Type, Type]
 
-object Lam {
-    def apply(args: Parsley[List[Pat]], body: Parsley[Expr]): Parsley[Lam] = (args, body).zipped(Lam(_, _))
-}
-object Let {
-    def apply(binding: Parsley[Clause], in: Parsley[Expr]): Parsley[Let] = (binding, in).zipped(Let(_, _))
-}
-object If {
-    def apply(cond: Parsley[Expr], thenExpr: Parsley[Expr], elseExpr: Parsley[Expr]): Parsley[If] = (cond, thenExpr, elseExpr).zipped(If(_, _, _))
-}
-object Case {
-    def apply(scrutinee: Parsley[Expr], cases: Parsley[List[Alt]]): Parsley[Case] = (scrutinee, cases).zipped(Case(_, _))
-}
-object Alt {
-    def apply(pat: Parsley[Pat], body: Parsley[Expr]): Parsley[Alt] = (pat, body).zipped(Alt(_, _))
-}
-object ConId {
-    def apply(v: Parsley[String]): Parsley[ConId] = v.map(ConId(_))
-}
-object VarId {
-    def apply(v: Parsley[String]): Parsley[VarId] = v.map(VarId(_))
-}
-object TupleCon {
-    def apply(arity: Parsley[Int]): Parsley[TupleCon] = arity.map(TupleCon(_))
-}
-object ParensVal {
-    def apply(x: Parsley[Expr]): Parsley[ParensVal] = x.map(ParensVal(_))
-}
-object TupleLit {
-    def apply(xs: Parsley[List[Expr]]): Parsley[TupleLit] = xs.map(TupleLit(_))
-}
-object ListLit {
-    def apply(xs: Parsley[List[Expr]]): Parsley[ListLit] = xs.map(ListLit(_))
-}
-object HsInt {
-    def apply(x: Parsley[Int]): Parsley[HsInt] = x.map(HsInt(_))
-}
-object HsString {
-    def apply(s: Parsley[String]): Parsley[HsString] = s.map(HsString(_))
-}
-object HsChar {
-    def apply(c: Parsley[Char]): Parsley[HsChar] = c.map(HsChar(_))
-}
-object HsDouble {
-    def apply(x: Parsley[Double]): Parsley[HsDouble] = x.map(HsDouble(_))
-}
-object Data {
-    def apply(id: Parsley[ConId], tys: Parsley[List[VarId]], cons: Parsley[List[Con]]): Parsley[Data] = (id, tys, cons).zipped(Data(_, _, _))
-}
-object Con {
-    def apply(id: Parsley[ConId], tys: Parsley[List[TyAtom]]): Parsley[Con] = (id, tys).zipped(Con(_, _))
-}
-object Decl {
-    def apply(id: Parsley[VarId], ty: Parsley[Type]): Parsley[Decl] = (id, ty).zipped(Decl(_, _))
-}
-object Clause {
-    def apply(id: Parsley[VarId], pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[Clause] = (id, pats, guard, rhs).zipped(Clause(_, _, _, _))
-}
-object PatCons extends ParserBuilder[(PatParen, Pat) => Pat] { val parser = pure(PatCons(_, _)) }
-object PatApp {
-    def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatApp] = (con, args).zipped(PatApp(_, _))
-}
-object NestedPat extends PatNaked {
-    def apply(pat: Parsley[Pat]): Parsley[NestedPat] = pat.map(NestedPat(_))
-}
-object PatTuple extends PatNaked {
-    def apply(xs: Parsley[List[Pat]]): Parsley[PatTuple] = xs.map(PatTuple(_))
-}
-object PatList extends PatNaked {
-    def apply(xs: Parsley[List[Pat]]): Parsley[PatList] = xs.map(PatList(_))
-}
-object TupleConTy {
-    def apply(arity: Parsley[Int]): Parsley[TupleConTy] = arity.map(TupleConTy(_))
-}
-object ParenTy {
-    def apply(ty: Parsley[Type]): Parsley[ParenTy] = ty.map(ParenTy(_))
-}
-object TupleTy {
-    def apply(tys: Parsley[List[Type]]): Parsley[TupleTy] = tys.map(TupleTy(_))
-}
-object ListTy {
-    def apply(ty: Parsley[Type]): Parsley[ListTy] = ty.map(ListTy(_))
-}
+object Lam extends ParserBridge2[List[Pat], Expr, Lam]
+object Let extends ParserBridge2[Clause, Expr, Let]
+object If extends ParserBridge3[Expr, Expr, Expr, If]
+object Case extends ParserBridge2[Expr, List[Alt], Case]
+object Alt extends ParserBridge2[Pat, Expr, Alt]
+object ConId extends ParserBridge1[String, ConId]
+object VarId extends ParserBridge1[String, VarId]
+object TupleCon extends ParserBridge1[Int, TupleCon]
+object ParensVal extends ParserBridge1[Expr, ParensVal]
+object TupleLit extends ParserBridge[List[Expr], TupleLit]
+object ListLit extends ParserBridge1[List[Expr], ListLit]
+object HsInt extends ParserBridge1[Int, HsInt]
+object HsString extends ParserBridge1[String, HsString]
+object HsChar extends ParserBridge1[Char, HsChar]
+object HsDouble extends ParserBridge [Double, HsDouble]
+object Data extends ParserBridge3[ConId, List[VarId], List[Con], Data]
+object Con extends ParserBridge2[ConId, List[TyAtom], Con]
+object Decl extends ParserBridge2[VarId, Type, Decl]
+object Clause extends ParserBridge4[VarId, List[PatNaked], Option[Expr], Expr, Clause]
+object PatCons extends ParserBridge2[PatParen, Pat, Pat]
+object PatApp extends ParserBridge2[PatCon, List[PatNaked], PatApp]
+object NestedPat extends ParserBridge1[Pat, NestedPat]
+object PatTuple extends ParserBridge1[List[Pat], PatTuple]
+object PatList extends ParserBridge1[List[Pat], PatList]
+object TupleConTy extends ParserBridge1[Int, TupleConTy]
+object ParenTy extends ParserBridge1[Type, ParenTy]
+object TupleTy extends ParserBridge1[List[Type], TupleTy]
+object ListTy extends ParserBridge1[Type, ListTy]
 ```
 
 </p>
@@ -423,8 +414,8 @@ object ListTy {
 
 ## Parsing
 Now it's finally time to tackle the parser itself. Remember, our lexer handles all whitespace
-(except newlines) for us, and our builders would handle position information for us. The type of
-the AST is going to help us make sure that the parsers are constructed in the right way. One
+(except newlines) for us, and our bridge constructors would handle position information for us. The
+type of the AST is going to help us make sure that the parsers are constructed in the right way. One
 concern we need to be aware of is notice areas of the grammar where ambiguity lies, and make sure
 we resolve it properly with `attempt` (and only when needed!). Let's start at the bottom and work
 our way up: this means tackling, in order, atoms, expressions, patterns, clauses, types,
@@ -435,7 +426,7 @@ Let's make a start with `<term>`. There is nothing particular special about this
 to be careful to handle the difference between tupled expressions and parenthesised expressions.
 There are a couple of ways we can try and tackle this: the first is to write both cases out and be
 sure to `attempt` one of them, so we can back out if required. The second is to parse them as one
-case together and then disambiguate which of the constructors should be used in a builder! I'm
+case together and then disambiguate which of the constructors should be used in a bridge! I'm
 going to take the first approach for now, and then we can revisit later. Now for the `<term>`
 parser:
 
@@ -467,7 +458,7 @@ object parser {
 
 Here, I've followed the structure of the grammar quite closely. I'm even making sure to follow the
 same order that the grammar uses: this means that I use `lazy val` for any parser which forward
-references another grammar rule (this is why I didn't need the laziness in the builders). I'm making
+references another grammar rule (this is why I didn't need the laziness in the bridges). I'm making
 use of the `sepBy` and `sepBy1` combinators to handle the comma separated values and parse them into
 a list. Notice that there are three instances of backtracking _alone_ in this parser. Tuple
 constructions (like `(,,,)`), parenthesised values, and tuple literals all share the `(` token. That
@@ -509,6 +500,7 @@ object parser {
                    `<expr-10>`)
 
     private lazy val `<expr-10>` = Atoms(???)
+}
 ```
 
 Here we can see a whole bunch of interesting things! Firstly, up to this point we've been used to
@@ -549,16 +541,16 @@ object parser {
 ```
 
 This section of the parser is much more straightforward: we are using the regular shape of the
-grammar in conjunction with our builders. Notice here we are explicitly making use of `NEWLINE`, so
-that we can make multi-line `case` statements. This is ok because we have explicit curly braces to
-delimit the start and end of the `case`. Note here that the `"\\"` is just parsing a `\`, but the
-backslash much be escaped to fit within the Scala string! The `<func-app>` rule is interesting,
-because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp))```, but is more efficient,
-not having to have to construct an intermediate list. It's always a good idea to check out Parsley's
-API to see if you can find any hidden gems like this one!
+grammar in conjunction with our bridge constructors. Notice here we are explicitly making use of
+`NEWLINE`, so that we can make multi-line `case` statements. This is ok because we have explicit
+curly braces to delimit the start and end of the `case`. Note here that the `"\\"` is just parsing a
+`\`, but the backslash much be escaped to fit within the Scala string! The `<func-app>` rule is
+interesting, because it is the same as ```some(`<term>`).map(_.reduceLeft(StrongApp))```, but is
+more efficient, not having to have to construct an intermediate list. It's always a good idea to
+check out Parsley's API to see if you can find any hidden gems like this one!
 
- Now we have tackled everything from `<expr>` down, we are now in a position to deal with `<clause>`
- and its sub grammars.
+Now we have tackled everything from `<expr>` down, we are now in a position to deal with `<clause>`
+and its sub grammars.
 
 ### Clauses
 These set of parsers are similar to what we saw with `<term>`. There are going to be elements of
@@ -802,37 +794,39 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
                     <|> `<literal>`)
 ```
 
-Hopefully you can see that all three rules are similar to eachother: they all have an `attempt`
-_inside_ the factored parentheses. The problem is that they use different builders and the `sepBy1`
-does not allow for easy factoring. That being said, we could deal with this by creating... a new
-builder! Let's take a look at them:
+Hopefully you can see that all three rules are similar to each other: they all have an `attempt`
+_inside_ the factored parentheses. The problem is that they use different bridge constructors and the
+`sepBy1` does not allow for easy factoring. That being said, we could deal with this by creating... a
+new _**bridge factory**_! Let's take a look at them:
 
 ```scala
-object NestedPatOrPatTuple {
-    def apply(ps: Parsley[List[Pat]]): Parsley[PatNaked] = ps.map {
+object NestedPatOrPatTuple extends ParserBuilder1[List[Pat], PatNaked] {
+    def apply(ps: List[Pat]): PatNaked = ps. match {
         case List(p) => NestedPat(p)
         case ps => PatTuple(ps)
     }
 }
 
-object ParenTyOrTupleTy {
-    def apply(tys: Parsley[List[Type]]): Parsley[TyAtom] = tys.map {
+object ParenTyOrTupleTy extends ParserBridge1[List[Type], TyAtom] {
+    def apply(tys: List[Type]): TyAtom = tys match {
         case List(ty) => ParenTy(ty)
         case tys => TupleTy(tys)
     }
 }
 
-object TupleLitOrParensVal {
-    def apply(xs: Parsley[List[Expr]]): Parsley[Term] = xs.map {
+object TupleLitOrParensVal extends ParserBridge1[List[Expr], Term] {
+    def apply(xs: List[Expr]): Term = xs match {
         case List(x) => ParensVal(x)
         case xs => TupleLit(xs)
     }
 }
 ```
 
-These builders each encapsulate both of the overlapping cases. If the list of results only has one
-element, then it indicates we should not be creating a tuple. With these new builders replacing the
-old ones, we can adjust our parsers:
+Compared with _**bridge constructors**_, _**bridge factories**_ are used to arbitrate between
+several possible instantiations dependending on the data that is fed to them. These bridges each
+encapsulate both of the overlapping cases. If the list of results only has one element, then it
+indicates we should not be creating a tuple. With these new bridges replacing the old ones, we can
+adjust our parsers:
 
 ```scala
 private lazy val `<pat-naked>`: Parsley[PatNaked] =
@@ -851,9 +845,9 @@ private val `<term>` = (`<var-id>` <|> `<con-id>` <|> (UnitCon <# "()")
                     <|> `<literal>`)
 ```
 
-By making use of our special builders, we've eliminated the pesky `attempt`s. I've put the parentheses
-back inside the builder for the `<pat-naked>` and `<type-atom>` rules, because it cuts down on a set
-of parentheses, and, in my opinion, it looks a bit cleaner.
+By making use of our special bridge factories, we've eliminated the pesky `attempt`s. I've put the
+parentheses back inside the bridge factory for the `<pat-naked>` and `<type-atom>` rules, because it
+cuts down on a set of parentheses, and, in my opinion, it looks a bit cleaner.
 
 #### Part 3: Numbers in `<literal>`
 With the tools we've already developed so far, this one is easy. Let's remind ourselves of the rule
@@ -870,15 +864,12 @@ private val `<literal>` = attempt(HsDouble(FLOAT)) <|> HsInt(INTEGER) <|> HsStri
 
 The problem here is that floats and ints share a common leading prefix: the whole number part. When
 we defined the `lexer`, I mentioned that it supports a `naturalOrFloat` token. Now it's time to make
-use of it to remove this `attempt`. Our first thought might be to make a builder that can accomodate
-either of them, and that would be a fine idea:
+use of it to remove this `attempt`. Our first thought might be to make a bridge factory that can
+accomodate either of them, and that would be a fine idea:
 
 ```scala
-object HsIntOrDouble {
-    def apply(x: Parsley[Either[Int, Double]]): Parsley[Literal] = x.map {
-        case Left(n) => HsInt(n)
-        case Right(f) => HsDouble(f)
-    }
+object HsIntOrDouble extends ParserBridge1[Either[Int, Double], Literal] {
+    def apply(x: Either[Int, Double]): Literal = x.fold(HsInt, HsDouble)
 }
 
 private val `<literal>` = HsIntOrDouble(INT_OR_FLOAT) <|> HsString(STRING) <|> HsChar(CHAR)
@@ -899,13 +890,10 @@ private val `<literal>` =
 What this is saying is that if we have a `Left` result from `INT_OR_FLOAT` we should take the first
 branch `pure(HsInt)` and otherwise we take the second `pure(HsDouble)`. It turns out that Parsley
 can optimise this (since it has `pure` on both branches) so that it is exactly equivalent to the
-previous version we made using `.map`:
+previous version we made using `.fold` in the bridge factory:
 
 ```scala
-branch(p, pure(f), pure(g)) == p.map {
-    case Left(x) => f(x)
-    case Right(y) => f(y)
-}
+branch(p, pure(f), pure(g)) == p.map(_.fold(f, g))
 ```
 
 #### Part 4: Loose ends
@@ -1075,21 +1063,21 @@ private lazy val `<pat-con>` = (("(" *> (ConsCon <# ":" <|> TupleCon(count1(",")
                             <|> `<con-id>`)
 ```
 
-Now, the aim here is to smash those `<pat-con>`s together! We can introduce a new builder to handle
-this, and switch `some` for `many`:
+Now, the aim here is to smash those `<pat-con>`s together! We can introduce a new bridge factory to
+handle this, and switch `some` for `many`:
 
 ```scala
-object PatAppIfNonEmpty {
-    def apply(con: Parsley[PatCon], args: Parsley[List[PatNaked]]): Parsley[PatParen] = (con, args).zipped.map {
-        case (con, Nil) => con
-        case (con, args) => PatApp(con, args)
+object PatAppIfNonEmpty extends ParserBridge2[PatCon, List[PatNaked], PatParen] {
+    def apply(con: PatCon, args: List[PatNaked]): PatParen = args match {
+        case Nil => con
+        case args => PatApp(con, args)
     }
 }
 ```
 
-Now, compared to the original `PatApp` builder, this one returns a `PatParen` instead of a `PatApp`.
-This is because that is the common supertype of `PatApp` and `PatCon`. Let's see what the parser
-looks like now:
+Now, compared to the original `PatApp` bridge constructor, this one returns a `PatParen` instead of a
+`PatApp`. This is because that is the common supertype of `PatApp` and `PatCon`. Let's see what the
+parser looks like now:
 
 ```scala
 private lazy val `<pat-naked>` = attempt(`<pat-con>`) <|> `<pat-naked'>`
@@ -1143,27 +1131,27 @@ private lazy val `<clause>` = Clause(`<var-id>`, many(`<pat-naked>`), option(`<g
 
 I've skipped out the irrelevant `<data>` parser here. So, from the outset, this `attempt` doesn't
 look so bad: both `<declaration>` and `<clause>` share a `<var-id>`. This, in theory, should be easy
-to factor out. The problem is the builders: when we factor out `<var-id>` we no longer have the right
-shape to use their builders. You might think that the solution is to introduce an `Either`, like we
-did with the `INT_OR_FLOAT` lexeme. This would work out ok, but is a little clunky. The new builder
-would be dealing with `Either[Type, (List[PatNaked], Option[Expr], Expr)])]`. Let's start with this
-approach first, and then see an alternative that keeps the two builders separate and avoids the
+to factor out. The problem is the bridges: when we factor out `<var-id>` we no longer have the right
+shape to use their bridges. You might think that the solution is to introduce an `Either`, like we
+did with the `INT_OR_FLOAT` lexeme. This would work out ok, but is a little clunky. The new bridge
+factory would be dealing with `Either[Type, (List[PatNaked], Option[Expr], Expr)])]`. Let's start with
+this approach first, and then see an alternative that keeps the two bridges separate and avoids the
 tuple.
 
 ```scala
 type PartialClause = (List[PatNaked], Option[Expr], Expr)
-object DeclOrClause {
-    def apply(id: Parsley[VarId],
-              declOrClause: Parsley[Either[Type, PartialClause]]): Parsley[ProgramUnit] =
-        (id, declOrClause).zipped.map {
-            case (v, Left(ty)) => Decl(v, ty)
-            case (v, Right((args, guard, body))) => Clause(v, args, guard, body)
+object DeclOrClause extends ParserBridge2[VarId, Either[Type, PartialClause], ProgramUnit] {
+    def apply(id: VarId, declOrClause: Either[Type, PartialClause]): ProgramUnit =
+        declOrClause match {
+            case Left(ty) => Decl(id, ty)
+            case Right((args, guard, body)) => Clause(id, args, guard, body)
         }
 }
 
-object Clause {
-    def apply(id: Parsley[VarId], partialClause: Parsley[PartialClause]): Parsley[Clause] = (id, partialClause).zipped.map {
-        case (v, (args, guard, body)) => Clause(v, args, guard, body)
+object Clause extends ParserBridge2[VarId, PartialClause, Clause] {
+    def apply(id: VarId, partialClause: PartialClause): Clause = {
+        val (args, guard, body) = partialClause
+        Clause(id, args, guard, body)
     }
 }
 ```
@@ -1185,20 +1173,20 @@ private lazy val `<partial-clause>` = (many(`<pat-naked>`), option(`<guard>`), "
 Why have we got two `<clause>`s? Well, we also need a `<clause>` for the `let`-expressions further
 down the parser. Now, there isn't anything wrong with this parser, and its a perfectly reasonable
 approach. But let's also take a look at the other way we could have done this. This time, we'll change
-the two original builders, but won't introduce a third:
+the two original bridge constructors, but won't introduce a third:
 
 ```scala
-object Decl {
-    def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => Decl(_, t))
+object Decl extends ParserBridge1[Type, VarId => Decl] {
+    def apply(ty: Type): VarId => Decl = Decl(_, ty)
 }
-object Clause {
-    def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
-        (pats, guard, rhs).zipped((p, g, e) => Clause(_, p, g, e))
+object Clause extends ParserBridge3[List[PatNaked], Option[Expr], Expr, VarId => Clause] {
+    def apply(pats: List[PatNaked], guard: Option[Expr], rhs: Expr): VarId => Clause =
+        Clause(_, pats, guard, rhs)
 }
 ```
 
-This time, the two builders return functions that take the factored `VarId`. How does this change
-the parser?
+This time, the two bridge constructors return functions that take the factored `VarId`. How does this
+change the parser?
 
 ```scala
 private lazy val `<program>` = atomic(sepEndBy(`<data>` <|> `<decl-or-clause>`, skipSome(NEWLINE)))
@@ -1215,33 +1203,32 @@ This also works completely fine. This time, we use `<**>` to apply the `<var-id>
 built AST nodes. The advantage of this style is that it's a little more concise, and involves less
 unnecessary object construction. _However_, this version has a subtle flaw: suppose we wanted to
 add position information to the AST, then where would the `pos` go? The position information would
-be in the `var-id>`, and we'd have to extract it out in our builders, for example:
+be in the `var-id>`, and we'd have to extract it out in our bridges, for example:
 
 ```scala
-object Decl {
-    def apply(ty: Parsley[Type]): Parsley[VarId => Decl] = ty.map(t => v => Decl(v, t)(v.pos))
+object Decl extends ParserBridge1[Type, VarId => Decl] {
+    def apply(ty: Type): VarId => Decl = v => Decl(v, t)(v.pos)
 }
-object Clause {
-    def apply(pats: Parsley[List[PatNaked]], guard: Parsley[Option[Expr]], rhs: Parsley[Expr]): Parsley[VarId => Clause] =
-        (pats, guard, rhs).zipped((p, g, e) => v => Clause(v, p, g, e)(v.pos))
+object Clause extends ParserBridge3[List[PatNaked], Option[Expr], Expr, VarId => Clause] {
+    def apply(pats: List[PatNaked], guard: Option[Expr], rhs: Expr): VarId => Clause =
+        v => Clause(v, pats, guard, rhs)(v.pos)
 }
 ```
 
 This is really brittle: it is relying on the `VarId` type having _and exposing_ its position
-information. In contrast, here's how our other builder would be transformed:
+information. In contrast, here's how our other bridge factory would be transformed:
 
 ```scala
-object DeclOrClause {
-    def apply(id: Parsley[VarId],
-              declOrClause: Parsley[Either[Type, PartialClause]]): Parsley[ProgramUnit] =
-        (pos, id, declOrClause).zipped.map {
-            case (pos, v, Left(ty)) => Decl(v, ty)(pos)
-            case (pos, v, Right((args, guard, body))) => Clause(v, args, guard, body)(pos)
+object DeclOrClause extends ParserBridgePos2[VarId, Either[Type, PartialClause], ProgramUnit] {
+    def apply(id: VarId, declOrClause: Either[Type, PartialClause])(pos: (Int, Int)): ProgramUnit =
+        declOrClause match {
+            case Left(ty) => Decl(id, ty)(pos)
+            case Right((args, guard, body)) => Clause(id, args, guard, body)(pos)
         }
 }
 ```
 
-Much more straightforward, with no effect on any other builder! This is worth considering if you do
+Much more straightforward, with no effect on any other bridge! This is worth considering if you do
 find yourself in this sort of position (no pun intended). That being said, in our case we have opted
 not to track position information in the parser, so I'm going to go with the `<**>` based version,
 which is slightly cleaner and a _tiny_ bit more efficient. Regardless of which method we pick, however,
@@ -1255,6 +1242,8 @@ parser and applied everything we've learnt so far to a real example. We are goin
 this parser later in the series: we've got to add better error messages, and deal with Haskell's
 indentation-sensitive off-side rule! Here's the full source post-optimisation of the parser, lexer,
 and AST.
+
+***Note that this code is in the middle of a transition from the old terminology of "Parser Bridges" to the new terminology of "Parser Bridge", "bridge constructors", and "generic bridge traits".***
 
 <details>
 <summary>The final source code</summary>
@@ -1360,7 +1349,7 @@ object ast {
     case class HsChar(c: Char) extends Literal
     case class HsDouble(x: Double) extends Literal
 
-    // Builders
+    // Bridges
     trait ParserBuilder[T] {
         val parser: Parsley[T]
         final def <#(p: Parsley[_]): Parsley[T] = parser <* p
