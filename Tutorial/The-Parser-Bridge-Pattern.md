@@ -174,10 +174,10 @@ opinion) slightly harder to read than the `.lift` notation: it is, however, requ
 to correctly annotate the types of our anonymous function for us, which would otherwise make the
 size of the code even _worse_.
 
-## The _Parser Bridges_ Pattern
+## The _Parser Bridge_ Pattern
 The work we've done is unavoidable, but that doesn't mean we can't move it somewhere more
 sensible and, at the same time, get a nice new syntax to abstract the way that AST nodes are
-constructed. I call this technique the _Parser Bridges_ pattern, and it takes many shapes depending on
+constructed. I call this technique the _Parser Bridge_ pattern, and it takes many shapes depending on
 how the AST nodes are made.
 
 The _Bridge_ pattern is one of the classic "Gang of Four" structural design patterns. Its
@@ -185,7 +185,7 @@ description is as follows:
 
 > Decouple an abstraction from its implementation so that the two can vary independently.
 
-This is roughly the intent of the _Parser Bridges_ pattern, which is defined as:
+This is roughly the intent of the _Parser Bridge_ pattern, which is defined as:
 
 > Separate the construction of an AST node and metadata collection by using bridge constructors
   in the parser.
@@ -290,7 +290,7 @@ and do not require positions, this parser will **not change** in the slightest. 
 work left to do however: first it would be nice if the boilerplate introduced by each bridge
 could be reduced; and position information needs to be added to `Add`, `Mul`, `Sub`, and `Neg`.
 
-## Reducing Boilerplate with _**Bridge Template Traits**_
+## Reducing Boilerplate with _**Generic Bridge Traits**_
 So far, we've constructed four bridge constructors:
 
 ```scala
@@ -311,7 +311,7 @@ object Var {
 ```
 
 As the number of AST nodes increase, it becomes more tedious to continue to define bridge
-constructors and functions by hand. This can be improved by so-called _**bridge template traits**_.
+constructors and functions by hand. This can be improved by so-called _**generic bridge traits**_.
 This idea leverages the common structure between each of the bridge constructors and tries to build
 a recipe for eliminating the boilerplate. This leverages another classic OOP design pattern, called
 the _Template Method_ pattern:
@@ -380,7 +380,7 @@ trait ParserBridgePos2[-A, -B, +C] {
 }
 ```
 
-These are the two bridge template traits that provide the implementations of our bridge constructors.
+These are the two generic bridge traits that provide the implementations of our bridge constructors.
 Obviously, there are many many more possible such traits. At the very least, it is also useful to
 have "plain" versions that do not interact with positions at all also:
 
@@ -398,7 +398,7 @@ trait ParserBridge2[-A, -B, +C] {
 ```
 
 So, how are these used to help remove the boilerplate? Well, the companion objects for each of the
-AST nodes will simply extend one of the bridge template traits as appropriate:
+AST nodes will simply extend one of the generic bridge traits as appropriate:
 
 ```scala
 object Let extends ParserBridgePos2[List[Binding], Expr, LetExpr]
@@ -410,8 +410,8 @@ object Var extends ParserBridgePos1[String, Var]
 Ahhhhh, much better! If position information was removed from say `Num`, then it would just have
 to extend `ParserBridge1` instead, and no more changes need to be made!
 
-## _Singleton Bridges_ for Precedence Ops
-With the basics of bridge constructors (as well as bridge template traits) under our belt, let's
+## _Singleton Bridge_ for Precedence Ops
+With the basics of bridge constructors (as well as generic bridge traits) under our belt, let's
 explore how we might add position information to the arithmetic operators, which are used within
 the `precedence` combinator. The problem with these is that the arguments to the bridge constructors
 are not "immediately" available when we use them: it's the `precedence` combinator that provides
@@ -424,7 +424,7 @@ are a couple of different ways we can implement a bridge constructor for the ope
 2) Build a special operator `<#` that can transform the bridges for these operators into just
    looking like they do now. It would look like: `Neg <# "negate"`, `Mul <# "*"`, etc. This is
    slightly more effort to do, however I think it is more faithful to how these operators
-   usually behave. The _Parser Bridges_ pattern treats arguments to the builder as arguments to the
+   usually behave. The _Parser Bridge_ pattern treats arguments to the builder as arguments to the
    data-type, but the argument to `Neg` isn't the `()` returned by `"negate": Parsley[Unit]`, so
    _personally_ I think it's a bit jarring to use (1).
 
@@ -439,7 +439,7 @@ object Mul {
         pos.map[(Expr, Expr) => Mul](p => Mul(_, _)(p)) <* op
 }
 
-// or, alternatively, we can explicitly provide a new hook for our bridge template trait:
+// or, alternatively, we can explicitly provide a new hook for our generic bridge trait:
 object Mul extends ParserBridgePos1[Unit, (Expr, Expr) => Mul] {
     def apply(x: Unit)(pos: (Int, Int)): (Expr, Expr) => Mul = Mul(_, _)(pos)
 }
@@ -453,7 +453,7 @@ overriden explicitly to adapt our existing bridge behaviour to a type that is **
 with the AST nodes type itself: this can be useful!
 
 Let's see how style (2) compares. To accomplish this, we can think of the new `<#` combinator as
-being another template method provided by our bridge template traits:
+being another template method provided by our generic bridge traits:
 
 ```scala
 trait ParserBridgePos1[-A, +B] {
@@ -471,7 +471,7 @@ trait ParserBridgePos2[-A, -B, +C] {
 }
 ```
 
-Now, by mixing in one of the bridge template traits, we get two ways of using bridge constructors:
+Now, by mixing in one of the generic bridge traits, we get two ways of using bridge constructors:
 the first, `apply`, allows for fully-saturated application of a constructor to its parser arguments;
 and the second, `<#`, allows for fully-unsaturated application of a constructor to its arguments,
 whilst still handling the position tracking. You can imagine that partially-saturated bridge
@@ -517,7 +517,7 @@ object expressions {
 ```
 
 ### Abstracting One More Time
-In the refined definition of our bridge template traits we supported the _Singleton Bridges_
+In the refined definition of our generic bridge traits we supported the _Singleton Bridge_
 parsing design pattern by allowing the companion object itself to "appear" like a parser itself.
 However, if we peer in closely we can even spot some common structure between the two different
 `<#` implementations from above:
@@ -542,25 +542,25 @@ the common code:
 
 ```scala
 trait ParserSingletonBridge[+A] {
-    val con: A
-    def <#(op: =>Parsley[_]): Parsley[A] = pure(con) <* op
+    def con: A
+    def <#(op: =>Parsley[_]): Parsley[A] = op #> con
 }
 
 trait ParserSingletonBridgePos[+A] {
     def con(pos: (Int, Int)): A
-    def <#(op: =>Parsley[_]): Parsley[A] = pos.map(p => this.con(p)) <* op
+    def <#(op: =>Parsley[_]): Parsley[A] = pos.map(this.con(_)) <* op
 }
 
 trait ParserBridge1[-A, +B] extends ParserSingletonBridge[A => B] {
     def apply(x: A): B
     def apply(x: =>Parsley[A]): Parsley[B] = x.map(con)
-    override final val con: A => B = this.apply(_)
+    override final def con: A => B = this.apply(_)
 }
 
 trait ParserBridge2[-A, -B, +C] extends ParserSingletonBridge[(A, B) => C] {
     def apply(x: A, y: B): C
     def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] = (x, y).lazyZipped(con)
-    override final val con: (A, B) => C = this.apply(_, _)
+    override final def con: (A, B) => C = this.apply(_, _)
 }
 
 trait ParserBridgePos1[-A, +B] extends ParserSingletonBridgePos[A => B] {
@@ -578,7 +578,7 @@ trait ParserBridgePos2[-A, -B, +C] extends ParserSingletonBridgePos[(A, B) => C]
 ```
 
 This provides a _modest_ improvement over the original versions, but there isn't nearly as much
-benefit over the original bridge template traits.
+benefit over the original generic bridge traits.
 
 ## The Final Parser
 
@@ -639,10 +639,10 @@ object ast {
     case class Num(x: Int)(val pos: (Int, Int)) extends Expr
     case class Var(x: String)(val pos: (Int, Int)) extends Expr
 
-    // Bridge Template Traits
+    // Generic Bridge Traits
     trait ParserSingletonBridgePos[+A] {
         def con(pos: (Int, Int)): A
-        def <#(op: =>Parsley[_]): Parsley[A] = pos.map(p => this.con(p)) <* op
+        def <#(op: =>Parsley[_]): Parsley[A] = pos.map(this.con(_)) <* op
     }
 
     trait ParserBridgePos1[-A, +B] extends ParserSingletonBridgePos[A => B] {

@@ -1,4 +1,4 @@
-***Note that this page is in the middle of a transition from the old terminology of "Parser Builders" to the new terminology of "Parser Bridges", "bridge constructors", and "bridge template traits".***
+***Note that this page is in the middle of a transition from the old terminology of "Parser Builders" to the new terminology of "Parser Bridge", "bridge constructors", and "generic bridge traits".***
 
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
@@ -83,9 +83,9 @@ object lexer {
     import parsley.errors.combinator.ErrorMethods
 
     private val haskell = LanguageDef.plain.copy(
-        commentStart = "/*",
-        commentEnd = "*/",
-        commentLine = "//",
+        commentStart = "{-",
+        commentEnd = "-}",
+        commentLine = "--",
         nestedComments = true,
         keywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
         operators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==",
