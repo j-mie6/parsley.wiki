@@ -1,3 +1,5 @@
+_This page is work-in-progress, but now accurately describes the situation in `parsley-4.0.0`._
+
 ## Main Classes and Packages
 In Parsley, everything resides within the `parsley` package, and the major entry point is
 [`parsley.Parsley`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley.html).
@@ -28,8 +30,14 @@ There are a few modules of note:
   a table of operators in order of precedence. This is _well_ worth a look (this is covered in
   detail in:
   [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)).
+* [`parsley.expr`
+  ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/token.html): contains a bunch of functionality for performing common lexing tasks, which is _very_ configurable. These parsers may also be optimised for
+  performance.
 
-Other than these, the class
+### Using `parsley.token` for Lexing
+Unlike Haskell libraries like `megaparsec` and `parsec`, `parsley` does not
+tie the lexing functionality to the Haskell Report, instead supporting a superset of the functionality. The functionality is provided to the user by `parsley.token.Lexer`, and this must be provided an value of type `parsley.token.descriptions.LexicalDesc`, which provides all the configuration necessary to describe the language and make the parsers.
+<!--Other than these, the class
 [`parsley.token.Lexer`
 ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/token/Lexer.html)
 contains useful functionality when instantiated with a
@@ -38,8 +46,9 @@ contains useful functionality when instantiated with a
 instance. However, most of the combinators it provides as part of this package are tailored to
 the original Parsec library, so integer literals and string literals are parsed according to the
 Haskell specification. However, many of the combinators are fully configurable, and, in many
-cases, have been heavily optimised.
+cases, have been heavily optimised.-->
 
+<!--
 ## `parsley.Parsley`: Implicit Library Design
 You may notice, if you visit the `Parsley[A]` class itself that it doesn't have many methods at all:
 only those that run the parser as well as a handful of methods that you are probably unlikely to use.
@@ -103,3 +112,4 @@ your own method based combinators using your own implicit class similar to this 
 Don't worry too much if you don't understand how this works under the hood, just be aware that the
 "operator" combinators are provided by the `LazyParsley` class, and you can find them within its
 documentation.
+-->
