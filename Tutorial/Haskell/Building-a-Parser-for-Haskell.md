@@ -1,3 +1,5 @@
+_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
+
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
 deceptively simple looking language, but is actually a minefield of ambiguous parses and the

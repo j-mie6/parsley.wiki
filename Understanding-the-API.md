@@ -1,5 +1,3 @@
-_This page is work-in-progress, but now accurately describes the situation in `parsley-4.0.0`._
-
 <!-- TODO: I want a discussion here about lazy and strict positions, that's a very important thing to discuss! -->
 
 ## Main Classes and Packages

@@ -1,3 +1,5 @@
+_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
+
 By this point, we've seen how to effectively build expression parsers, lexers, and how to handle
 whitespace in a clean way. However, something we've not touched on yet is how to encode the position
 information into any data-types produced by our parsers. In fact, the way we can build our results

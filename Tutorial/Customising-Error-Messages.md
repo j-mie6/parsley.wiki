@@ -1,3 +1,5 @@
+_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
+
 Previously, in
 [Effective Whitespace Parsing](https://github.com/j-mie6/Parsley/wiki/Effective-Whitespace-Parsing)
 we saw how we could extend our parsers to handle whitespace. In this wiki post we'll finally address

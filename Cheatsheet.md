@@ -1,3 +1,5 @@
+<!-- TODO: Need to be clearer about the strict positions in here -->
+
 Until you're more comfortable using parser combinators and have a sense for how to piece things
 together, the sheer choice can be daunting. This page is designed to help bridge this gap by
 bringing attention to some of the more common and useful combinators, as well as a few common idioms
@@ -162,11 +164,9 @@ after the receiver of the method: it gets given the right argument type straight
 for leveraging this property:
 
 ```scala
-// use `LazyZipped2` if the arguments need to be lazily evaluated
-// Note that LazyZipped3 and up do *not* exist, Zipped3 and up are used instead (and are lazy)
 import parsley.implicits.zipped.Zipped2
 
-(nonzero, many(digit)).zipped(_ :: _) // or lazyZipped2
+(nonzero, many(digit)).zipped(_ :: _)
 ```
 
 Use this form of lifting when type-inference fails you. Otherwise, for clarity, use a regular `liftN`, or the

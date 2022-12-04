@@ -1,3 +1,5 @@
+_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. In this release, the entire `token` package was reworked, so very little of this page still applies._
+
 In the previous post, we saw the basic principles behind handling whitespace in a transparent manner.
 To remind ourselves of what we ended up lets pick up where we left off:
 

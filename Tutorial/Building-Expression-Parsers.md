@@ -1,3 +1,5 @@
+_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
+
 Expression parsing is a ubiquitous problem in parsing. It concerns the correct reading of
 operators and values, which are usually organised into precedence and fixities. For the
 purposes of this page a fixity will represent both the fixity _and_ the associativity: infix-left,
