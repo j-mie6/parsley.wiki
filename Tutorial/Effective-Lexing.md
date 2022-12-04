@@ -288,6 +288,11 @@ object lexer {
 }
 ```
 
-The `implicitSymbol` function we developed before, along with `operator` and `keyword` are all implemented by `lexer.lexeme.symbol`. The `names.identifier` parser
+The `implicitSymbol` function we developed before, along with `operator` and
+`keyword` are all implemented by `lexer.lexeme.symbol`. The `names.identifier` parser
 accounts for the keyword problem for us. The basic `numeric.natural.decimal` parser
-meets our needs without any additional configuration: it also returns `BigInt`, which is arbitrary precision. By using `token.lexeme`, this will already handle the whitespace and atomicity of the token for us. This is just the tip of the iceberg when it comes to the lexer functionality within Parsley. It is well worth having a play around with this functionality and getting used to it!
+meets our needs without any additional configuration: it also returns `BigInt`, which
+is arbitrary precision. By using `token.lexeme`, this will already handle the
+whitespace and atomicity of the token for us. This is just the tip of the iceberg
+when it comes to the lexer functionality within Parsley. It is well worth having a
+play around with this functionality and getting used to it!

@@ -1,5 +1,3 @@
-<!-- TODO: After effective lexing is reworked, revisit this and introduce the `genericbridge` object -->
-
 By this point, we've seen how to effectively build expression parsers, lexers, and how to handle
 whitespace in a clean way. However, something we've not touched on yet is how to encode the position
 information into any data-types produced by our parsers. In fact, the way we can build our results
@@ -49,7 +47,7 @@ object ast {
     case class Mul(x: Expr, y: Expr) extends Expr
     case class Sub(x: Expr, y: Expr) extends Expr
     case class Neg(x: Expr) extends Expr
-    case class Num(x: Int) extends Expr
+    case class Num(x: BigInt) extends Expr
     case class Var(x: String) extends Expr
 }
 
@@ -104,7 +102,7 @@ object ast {
     case class Sub(x: Expr, y: Expr) extends Expr
     case class Neg(x: Expr) extends Expr
     // But we can do these ones now
-    case class Num(x: Int)(val pos: (Int, Int)) extends Expr
+    case class Num(x: BigInt)(val pos: (Int, Int)) extends Expr
     case class Var(x: String)(val pos: (Int, Int)) extends Expr
 }
 ```
@@ -229,12 +227,12 @@ object ast {
     case class Mul(x: Expr, y: Expr) extends Expr
     case class Sub(x: Expr, y: Expr) extends Expr
     case class Neg(x: Expr) extends Expr
-    case class Num(x: Int)(val pos: (Int, Int)) extends Expr
+    case class Num(x: BigInt)(val pos: (Int, Int)) extends Expr
     case class Var(x: String)(val pos: (Int, Int)) extends Expr
 
     // New code here!
     object Num {
-        def apply(x: Parsley[Int]): Parsley[Num] = pos <**> x.map(Num(_) _)
+        def apply(x: Parsley[BigInt]): Parsley[Num] = pos <**> x.map(Num(_) _)
     }
     object Var {
         def apply(x: Parsley[String]): Parsley[Var] = pos <**> x.map(Var(_) _)
@@ -305,7 +303,7 @@ object Binding {
         pos <**> (v, x).zipped(Binding(_, _) _)
 }
 object Num {
-    def apply(x: Parsley[Int]): Parsley[Num] = pos <**> x.map(Num(_) _)
+    def apply(x: Parsley[BigInt]): Parsley[Num] = pos <**> x.map(Num(_) _)
 }
 object Var {
     def apply(x: Parsley[String]): Parsley[Var] = pos <**> x.map(Var(_) _)
@@ -335,7 +333,7 @@ object Binding {
         pos <**> (v, x).zipped(Binding.apply(_, _) _)
 }
 object Num {
-    def apply(x: Parsley[Int]): Parsley[Num] = pos <**> x.map(Num.apply(_) _)
+    def apply(x: Parsley[BigInt]): Parsley[Num] = pos <**> x.map(Num.apply(_) _)
 }
 object Var {
     def apply(x: Parsley[String]): Parsley[Var] = pos <**> x.map(Var.apply(_) _)
@@ -355,7 +353,7 @@ object Binding {
         pos <**> (v, x).zipped(this.apply(_, _) _)
 }
 object Num {
-    def apply(x: Parsley[Int]): Parsley[Num] = pos <**> x.map(this.apply(_) _)
+    def apply(x: Parsley[BigInt]): Parsley[Num] = pos <**> x.map(this.apply(_) _)
 }
 object Var {
     def apply(x: Parsley[String]): Parsley[Var] = pos <**> x.map(this .apply(_) _)
@@ -384,7 +382,8 @@ trait ParserBridgePos2[-A, -B, +C] {
 
 These are the two generic bridge traits that provide the implementations of our bridge constructors.
 Obviously, there are many many more possible such traits. At the very least, it is also useful to
-have "plain" versions that do not interact with positions at all also:
+have "plain" versions that do not interact with positions at all also (these are provided by Parsley
+within `parsley.genericbridges`):
 
 ```scala
 trait ParserBridge1[-A, +B] {
@@ -632,7 +631,7 @@ object ast {
     case class Mul(x: Expr, y: Expr)(val pos: (Int, Int)) extends Expr
     case class Sub(x: Expr, y: Expr)(val pos: (Int, Int)) extends Expr
     case class Neg(x: Expr)(val pos: (Int, Int)) extends Expr
-    case class Num(x: Int)(val pos: (Int, Int)) extends Expr
+    case class Num(x: BigInt)(val pos: (Int, Int)) extends Expr
     case class Var(x: String)(val pos: (Int, Int)) extends Expr
 
     // Generic Bridge Traits
