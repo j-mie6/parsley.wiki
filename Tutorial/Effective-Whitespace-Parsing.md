@@ -1,5 +1,3 @@
-_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
-
 Previously, in
 [Basics of Combinators](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators) and
 [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers),
@@ -12,15 +10,15 @@ recognise the grammar itself.  The two concerns usually are spaces and comments.
 comments, the combinator `combinator.manyUntil` is _very_ useful. For example:
 
 ```scala
-import parsley.Parsley, Parsley._
-import parsley.character.{whitespace, string, anyChar, endOfLine}
+import parsley.Parsley, Parsley.attempt
+import parsley.character.{whitespace, string, item, endOfLine}
 import parsley.combinator.{manyUntil, skipMany}
 import parsley.errors.combinator.ErrorMethods //for hide
 
 def symbol(str: String): Parsley[String] = attempt(string(str))
 
-val lineComment = symbol("//") *> manyUntil(anyChar, endOfLine)
-val multiComment = symbol("/*") *> manyUntil(anyChar, symbol("*/"))
+val lineComment = symbol("//") *> manyUntil(item, endOfLine)
+val multiComment = symbol("/*") *> manyUntil(item, symbol("*/"))
 val comment = lineComment <|> multiComment
 
 val skipWhitespace = skipMany(whitespace <|> comment).hide
@@ -42,7 +40,7 @@ of the puzzle is a combinator called `lexeme`, which should perform a parser and
 read spaces after it:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 
 ...
 
@@ -67,16 +65,16 @@ from [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Buildi
 and see what needs to change to finish up recognising whitespace.
 
 ```scala
-import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+import parsley.Parsley, Parsley.attempt
+import parsley.character.{digit, whitespace, string, item, endOfLine}
 import parsley.combinator.{manyUntil, skipMany}
 import parsley.expr.{precedence, Ops, InfixL}
 import parsley.errors.combinator.ErrorMethods //for hide
 
 def symbol(str: String): Parsley[String] = attempt(string(str))
 
-val lineComment = symbol("//") *> manyUntil(anyChar, endOfLine)
-val multiComment = symbol("/*") *> manyUntil(anyChar, symbol("*/"))
+val lineComment = symbol("//") *> manyUntil(item, endOfLine)
+val multiComment = symbol("/*") *> manyUntil(item, symbol("*/"))
 val comment = lineComment <|> multiComment
 val skipWhitespace = skipMany(whitespace <|> comment).hide
 
@@ -126,8 +124,8 @@ to limit the scope of these implicits, so we can be clear about which we mean wh
 what I mean, let's restructure the code a little for the parser and ensure we don't run into any issues.
 
 ```scala
-import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+import parsley.Parsley, Parsley.attempt
+import parsley.character.{digit, whitespace, string, item, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL}
 import parsley.errors.combinator.ErrorMethods //for hide
@@ -136,8 +134,8 @@ object lexer {
     private def symbol(str: String): Parsley[String] = attempt(string(str))
     private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
-    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
-    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val lineComment = "//" *> manyUntil(item, endOfLine)
+    private val multiComment = "/*" *> manyUntil(item, "*/")
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
