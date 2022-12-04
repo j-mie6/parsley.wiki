@@ -592,39 +592,32 @@ file:
 <details>
 <summary>The full completed parser</summary>
 <p>
-<i>This example is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`.</i>
 
 ```scala
 import parsley.Parsley
 
 object lexer {
-    import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
-    import parsley.character.isWhitespace
-    import parsley.combinator.eof
-    val lang = LanguageDef.plain.copy(
-        commentLine = "//",
-        commentStart = "/*",
-        commentEnd = "*/",
-        keywords = Set("negate", "let", "in"),
-        operators = Set("*", "+", "-"),
-        identStart = Predicate(_.isLetterOrDigit),
-        identLetter = Predicate(_.isLetterOrDigit),
-        space = Predicate(isWhitespace)
+    import parsley.token.{Lexer, predicate}
+    import parsley.token.descriptions.{LexicalDesc, NameDesc, SymbolDesc}
+
+    private val desc = LexicalDesc.plain.copy(
+        nameDesc = NameDesc.plain.copy(
+            identifierStart = predicate.Basic(_.isLetter),
+            identifierLetter = predicate.Basic(_.isLetterOrDigit),
+        ),
+        symbolDesc = SymbolDesc.plain.copy(
+            hardKeywords = Set("negate"),
+            hardOperators = Set("*", "+", "-"),
+        ),
     )
-    val lexer = new Lexer(lang)
 
-    def fully[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    private val lexer = new Lexer(desc)
 
-    val number = lexer.decimal
-    val identifier = lexer.identifier
+    val identifier = lexer.lexeme.names.identifier
+    val number = lexer.lexeme.numeric.natural.decimal
 
-    object implicits {
-        implicit def implicitToken(s: String): Parsley[Unit] = {
-            if (lang.keywords(s))       lexer.keyword(s)
-            else if (lang.operators(s)) lexer.maxOp(s)
-            else                        void(lexer.symbol_(s))
-        }
-    }
+    def fully[A](p: Parsley[A]) = lexer.fully(p)
+    val implicits = lexer.lexeme.symbol.implicits
 }
 
 object ast {

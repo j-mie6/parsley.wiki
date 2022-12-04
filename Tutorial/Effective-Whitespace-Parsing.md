@@ -83,10 +83,10 @@ def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
 
 implicit def implicitSymbol(s: String): Parsley[String] = lexeme(symbol(s))
 
-val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+val number = token(digit.foldLeft1[BigInt](0)((n, d) => n * 10 + d.asDigit))
 
-lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-lazy val expr = precedence[Int](atom)(
+lazy val atom: Parsley[BigInt] = "(" *> expr <* ")" <|> number
+lazy val expr = precedence[BigInt](atom)(
   Ops(InfixL)("*" #> (_ * _)),
   Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 ```
@@ -142,7 +142,7 @@ object lexer {
     private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
     def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+    val number = token(digit.foldLeft1[BigInt](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
         implicit def implicitSymbol(s: String): Parsley[String] = lexeme(symbol(s)) // or `lexeme(token(string(s)))
@@ -153,8 +153,8 @@ object expressions {
     import lexer.implicits.implicitSymbol
     import lexer.{number, fully}
 
-    private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
-    private lazy val expr = precedence[Int](atom)(
+    private lazy val atom: Parsley[BigInt] = "(" *> expr <* ")" <|> number
+    private lazy val expr = precedence[BigInt](atom)(
         Ops(InfixL)("*" #> (_ * _)),
         Ops(InfixL)("+" #> (_ + _), "-" #> (_ - _)))
 

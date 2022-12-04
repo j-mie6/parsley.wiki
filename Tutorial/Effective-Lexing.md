@@ -20,7 +20,7 @@ object lexer {
     private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
     def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+    val number = token(digit.foldLeft1[BigInt](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
         implicit def implicitSymbol(s: String): Parsley[String] = lexeme(symbol(s))
@@ -59,7 +59,7 @@ object expressions {
     case class Mul(x: Expr, y: Expr) extends Expr
     case class Sub(x: Expr, y: Expr) extends Expr
     case class Neg(x: Expr) extends Expr
-    case class Num(x: Int) extends Expr
+    case class Num(x: BigInt) extends Expr
     case class Var(x: String) extends Expr
 
     private lazy val atom: Parsley[Expr] =
@@ -220,7 +220,7 @@ object lexer {
     private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
     def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
-    val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
+    val number = token(digit.foldLeft1[BigInt](0)((n, d) => n * 10 + d.asDigit))
 
     val identifier = token(stringOfSome(letterOrDigit).filterOut {
         case v if keywords(v) => s"keyword $v may not be used as an identifier"
@@ -253,49 +253,41 @@ object lexer {
 _This section is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. In this release, the entire `token` package was reworked, so this doesn't apply._
 
 Whilst everything we have done above is nice and instructive, in practice all this work is
-already done for us with `token.Lexer`. By providing a suitable `token.LanguageDef`, we can
-get a whole bunch of combinators for dealing with tokens for free. Some of these are very
-powerful but they tend to follow the rules for literals like ints, floats and strings from
-Haskell so they may not be well-suited to your needs. However, there is still plenty of
-helpful (and optimised) functionality to be found inside. Let's make use of this new found
-power and change up our `lexer` object one last time:
+already done for us with `token.Lexer`. By providing a suitable `token.descriptions.LexicalDesc`,
+we can get a whole bunch of combinators for dealing with tokens for free. There is a lot of
+functionality found inside the `Lexer`, and most of it is highly configurable with the `LexicalDesc`
+and its sub-components. Let's make use of this new found power and change up our `lexer` object one
+last time:
 
 ```scala
 ...
 
 object lexer {
-    import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
-    import parsley.character.{letterOrDigit, isWhitespace}
-    import parsley.combinator.eof
-    val lang = LanguageDef.plain.copy(
-        commentLine = "//",
-        commentStart = "/*",
-        commentEnd = "*/",
-        keywords = Set("negate"),
-        operators = Set("*", "+", "-"),
-        identStart = Predicate(_.isLetterOrDigit),
-        // The above is preferred, but just to illustrate Parser works too
-        identLetter = Parser(letterOrDigit),
-        space = Predicate(isWhitespace)
+    import parsley.token.{Lexer, predicate}
+    import parsley.token.descriptions.{LexicalDesc, NameDesc, SymbolDesc}
+
+    private val desc = LexicalDesc.plain.copy(
+        nameDesc = NameDesc.plain.copy(
+            // Unicode is also possible instead of Basic
+            identifierStart = predicate.Basic(_.isLetter),
+            identifierLetter = predicate.Basic(_.isLetterOrDigit),
+        ),
+        symbolDesc = SymbolDesc.plain.copy(
+            hardKeywords = Set("negate"),
+            hardOperators = Set("*", "+", "-"),
+        ),
     )
-    val lexer = new Lexer(lang)
 
-    def fully[A](p: =>Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    private val lexer = new Lexer(desc)
 
-    val number = lexer.decimal
-    val identifier = lexer.identifier
+    val identifier = lexer.lexeme.names.identifier
+    val number = lexer.lexeme.numeric.natural.decimal
 
-    object implicits {
-        implicit def implicitLexeme(s: String): Parsley[Unit] = {
-            if (lang.keywords(s))       lexer.keyword(s)
-            else if (lang.operators(s)) lexer.maxOp(s)
-            else                        void(lexer.symbol_(s))
-        }
-    }
+    def fully[A](p: Parsley[A]) = lexer.fully(p)
+    val implicits = lexer.lexeme.symbol.implicits
 }
 ```
 
-This is not only more efficient, but takes a lot of the work away from us, notice that,
-in particular, the `number` parser from before is just the same as `lexer.decimal`. This
-will already handle the whitespace and atomicity of the token for us. It is well worth
-having a play around with this functionality and getting used to it!
+The `implicitSymbol` function we developed before, along with `operator` and `keyword` are all implemented by `lexer.lexeme.symbol`. The `names.identifier` parser
+accounts for the keyword problem for us. The basic `numeric.natural.decimal` parser
+meets our needs without any additional configuration: it also returns `BigInt`, which is arbitrary precision. By using `token.lexeme`, this will already handle the whitespace and atomicity of the token for us. This is just the tip of the iceberg when it comes to the lexer functionality within Parsley. It is well worth having a play around with this functionality and getting used to it!
