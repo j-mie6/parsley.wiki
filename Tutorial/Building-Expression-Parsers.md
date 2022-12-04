@@ -1,5 +1,3 @@
-_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
-
 Expression parsing is a ubiquitous problem in parsing. It concerns the correct reading of
 operators and values, which are usually organised into precedence and fixities. For the
 purposes of this page a fixity will represent both the fixity _and_ the associativity: infix-left,
@@ -23,7 +21,7 @@ For a first attempt, let's directly translate this grammar into Parsley (for now
 parse into an `Int`: behold, the magic of combinators!):
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.character.digit
 import parsley.implicits.character.charLift
 import parsley.implicits.zipped.Zipped2
@@ -43,12 +41,12 @@ lazy val atom = '(' *> expr <* ')' <|> number
 This parser has a few glaring issues: for a start, the `attempt` is causing excessive backtracking!
 While there are ways to improve this, the real problem here is
 the _left-recursion_. Imagine you are evaluating this parser, first you look at `expr`, and then
-your first task is to evaluate `expr`! Even though this example _compiles_, it won't _run_ without
-an infinite loop. The solution is to turn to the `chain` combinators, but before we do that, let's
+your first task is to evaluate `expr`! In fact, due to the strictness of Parsley's combinators, this example breaks before the parser runs: on Scala 2, it will `StackOverflowError` at runtime when constructing the parser, and on Scala 3, it
+will report an infinitely recursive definition for `expr` and `term`. The solution is to turn to the `chain` combinators, but before we do that, let's
 eliminate the attempts and refactor it a little to make the transition less jarring:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.character.digit
 import parsley.implicits.character.charLift
 import parsley.implicits.zipped.Zipped2
@@ -112,19 +110,19 @@ val number = digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)
 val add = (x: Int, y: Int) => x + y
 val sub = (x: Int, y: Int) => x - y
 
-// chain.left1(p: Parsley[A], op: Parsley[(A, A) => A]): Parsley[A]
+// chain.left1[A](p: Parsley[A], op: Parsley[(A, A) => A]): Parsley[A]
 lazy val expr: Parsley[Int] = chain.left1(term, '+' #> add <|> '-' #> sub)
-val term                    = chain.left1[Int, Int](atom, '*' #> (_ * _))
+val term                    = chain.left1[Int](atom, '*' #> (_ * _))
 val atom                    = '(' *> expr <* ')' <|> number
 ```
 
 The structure of the parser is roughly the same, however now you'll notice that `expr` and `term`
 are no longer self-recursive, and neither `term` nor `atom` need to be lazy (or have explicit types).
-Just to illustrate, if we provide the _two_ type arguments to `chain.left1` we can continue to use
-`_ * _`, but without them, we need explicit type signatures: see `add` and `sub`.
-The first type parameter represents the type of the `atom`s, and the second is the type of the `term`
+Just to illustrate, if we provide the type argument to `chain.left1` we can continue to use
+`_ * _`, but without it, we need explicit type signatures: see `add` and `sub`.
+<!--The first type parameter represents the type of the `atom`s, and the second is the type of the `term`
 itself: unlike mainstream parser combinator libraries in Haskell, Parsley allows these types to vary (see
-the very end of this page).
+the very end of this page).-->
 
 To make the relationship very clear between what we had before and what we have now, observe that
 the transformation from recursive to `chains` follows these shape:
@@ -153,7 +151,7 @@ the approach. That being said, most combinator libraries provide this sort of fu
 and Parsley is no exception. Let's see the same parser one last time and see what's changed:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.digit
 import parsley.implicits.character.charLift
 import parsley.expr.{precedence, Ops, InfixL}
@@ -178,11 +176,10 @@ The precedence table can actually also be reversed so that it works the other wa
 lazy val expr: Parsley[Int] = precedence[Int](
     Ops[Int](InfixL)('+' #> (_ + _), '-' #> (_ - _)),
     Ops[Int](InfixL)('*' #> (_ * _)))(
-    '(' *> expr <* ')' <|> number)
+    '(' *> expr <* ')', number)
 ```
 
-But due to the ordering that type inference happens, this form is a bit more cumbersome, and, due to
-a Scala limitation, only a _single_ atom can be specified in this form.
+But due to the ordering that type inference happens, this form is a bit more cumbersome.
 
 As mentioned before, the fixity given to `Ops` influences what type the operators need to have.
 This works by a Scala feature called _path-dependent_ typing, which is extraordinarily useful.
@@ -293,7 +290,7 @@ opsN +: .. +: ops2 +: ops1 +: Atoms(atom1, atom2, .., atomN)
 The first form is the tightest first approach, and the second is the weakest first approach. So, what does our parser look like if we use `Levels` and `SOps`?
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.digit
 import parsley.implicits.character.charLift
 import parsley.expr.{precedence, SOps, InfixL, Atoms}
@@ -363,7 +360,7 @@ implicit conversions called `A =:= A` and `A <:< B` for type equality and subtyp
 look like in practice?
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.digit
 import parsley.implicits.character.charLift
 import parsley.expr.{precedence, GOps, InfixL, Atoms}
@@ -400,19 +397,16 @@ long as you are using `Levels`. Each of them are just builders for values of typ
 
 ### Path-Dependent Typing and `Ops`/`SOps`/`GOps`
 To support the advertised behaviour that the type of an operator depends on the fixity it has,
-the `Fixity` trait has an _abstract type_ called `GOp` as well as a simpler `Op` type used by `Ops`,
-and a specialised `SOp` used by `SOps`. Let's take the machinery behind the simpler `Ops` as an
+the `Fixity` trait has an _abstract type_ called `Op`. Let's take the machinery behind the simpler `Ops` as an
 example.
 
 ```scala
 sealed trait Fixity {
-    type GOp[A, B]
-    type SOp[A, B >: A] = GOp[A, B]
-    type Op[A] = GOp[A, A]
+    type Op[A, B]
 }
 
 object Ops {
-    def apply[A](fixity: Fixity)(ops: Parsley[fixity.Op[A]]*): Ops[A, A] = ???
+    def apply[A](fixity: Fixity)(ops: Parsley[fixity.Op[A, A]]*): Ops[A, A] = ???
 }
 ```
 
@@ -421,15 +415,14 @@ type of the `Op` supported by the `fixity`. For instance, let's take `InfixL` an
 
 ```scala
 case object InfixL extends Fixity {
-    override type GOp[A, B] = (B, A) => B   //and so `InfixL.Op[A] = (A, A) => A`
+    override type Op[-A, B] = (B, A) => B
 }
 case object Prefix extends Fixity {
-    override type GOp[A, B] = B => B        //and so `Prefix.Op[A] = A => A`
+    override type Op[A, B] = B => B
 }
 ```
 
-Why `GOp` works with `A`s and `B`s is explained in the very last subsection, so just focus on the
-corresponding `Op[A]` types instead. Now observe the types of the partial applications of `Ops.apply`
+Why `Op` works with `A`s and `B`s is explained in the very last subsection, so for now just always assume that `A =:= B`. Now observe the types of the partial applications of `Ops.apply`
 to the different fixities:
 
 ```scala
@@ -439,7 +432,7 @@ def prefixes[A](ops: Parsley[A => A]*): Ops[A, A] =
   Ops(Prefix)(ops: _*)
 ```
 
-The path-dependent type of `fixity.Op[A]` allows the types of the parsers to change accordingly.
+The path-dependent type of `fixity.Op[A, A]` allows the types of the parsers to change accordingly.
 There is a similar story for the `GOps` and `SOps` objects, but they instead rely on `Levels` as
 opposed to variadic arguments.
 
