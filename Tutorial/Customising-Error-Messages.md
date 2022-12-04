@@ -16,17 +16,17 @@ your basic lexemes. There is nothing stopping you from using the techniques here
 messages if you wish though. Simply put: the original grammar has more room for exploration for us.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 
 object lexer {
-    import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+    import parsley.character.{digit, whitespace, string, item, endOfLine}
     import parsley.combinator.{manyUntil, skipMany, eof}
 
     private def symbol(str: String): Parsley[String] = attempt(string(str))
     private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
-    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
-    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val lineComment = "//" *> manyUntil(item, endOfLine)
+    private val multiComment = "/*" *> manyUntil(item, "*/")
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment)
 
@@ -60,7 +60,7 @@ So, before, we saw how this ran on succesful cases. Let's now start to see how i
 input.
 
 ```
-expressions.p.parse("5d")
+expressions.parser.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", digit, end of input, or whitespace
@@ -88,7 +88,7 @@ in the parser: `5(` or `5)` makes no sense either. As another small example, let
 to the error if we add a space between the 5 and the d.
 
 ```
-expressions.p.parse("5 d")
+expressions.parser.parse("5 d")
 (line 1, column 3):
   unexpected "d"
   expected "*", "+", "-", "/*", "//", end of input, or whitespace
@@ -138,7 +138,7 @@ private val comment = (lineComment <|> multiComment).label("comment")
 Now let's run our parser from before:
 
 ```
-expressions.p.parse("5d")
+expressions.parser.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", comment, digit, end of input, or whitespace
@@ -167,7 +167,7 @@ private val skipWhitespace = skipMany(whitespace <|> comment).hide
 Now let's check again:
 
 ```
-expressions.p.parse("5d")
+expressions.parser.parse("5d")
 (line 1, column 2):
   unexpected "d"
   expected "*", "+", "-", digit, or end of input
@@ -179,7 +179,7 @@ Great! The `hide` combinator has removed the information from the error message,
 looking a lot cleaner. But what if we started writing a comment, what would happen then?
 
 ```
-expressions.p.parse("5/*")
+expressions.parser.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected "*/" or any character
@@ -195,15 +195,15 @@ however, to make it a bit friendlier:
 
 ```scala
 ...
-private val lineComment = "//" *> manyUntil(anyChar, endOfLine.label("end of comment"))
-private val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
+private val lineComment = "//" *> manyUntil(item, endOfLine.label("end of comment"))
+private val multiComment = "/*" *> manyUntil(item, "*/".label("end of comment"))
 ...
 ```
 
 Now we get a more informative error message of:
 
 ```
-expressions.p.parse("5/*")
+expressions.parser.parse("5/*")
 (line 1, column 4):
   unexpected end of input
   expected any character or end of comment
@@ -217,7 +217,7 @@ Great! Now let's turn our attention back to expressions and not whitespace.
 Let's take a look at a very simple bad input and see how we can improve on it:
 
 ```
-expressions.p.parse("d")
+expressions.parser.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or digit
@@ -237,14 +237,14 @@ val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit)).label(
 Now we get, the following, nicer error message:
 
 ```
-expressions.p.parse("d")
+expressions.parser.parse("d")
 (line 1, column 1):
   unexpected "d"
   expected "(" or number
   >d
    ^
 
-expressions.p.parse("5x")
+expressions.parser.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", digit, or end of input
@@ -269,7 +269,7 @@ val number =
 This gives us, again, a much nicer message:
 
 ```
-expressions.p.parse("5x")
+expressions.parser.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected "*", "+", "-", end of input, or end of number
@@ -286,7 +286,7 @@ special here, when multiple labels are encountered with the same name, they will
 
 ```scala
 ...
-lazy val expr = precedence[Int](atom)(
+private lazy val expr = precedence[Int](atom)(
   Ops(InfixL)("*".label("operator") #> (_ * _)),
   Ops(InfixL)("+".label("operator") #> (_ + _), "-".label("operator") #> (_ - _)))
 ...
@@ -295,14 +295,14 @@ lazy val expr = precedence[Int](atom)(
 Now we arrive at our final form:
 
 ```
-expressions.p.parse("5x")
+expressions.parser.parse("5x")
 (line 1, column 2):
   unexpected "x"
   expected end of input, end of number, or operator
   >5x
     ^
 
-expressions.p.parse( 67 + )
+expressions.parser.parse( 67 + )
 (line 1, column 7):
   unexpected end of input
   expected "(" or number
@@ -329,7 +329,7 @@ Joe. The take home from this is to try and avoid labelling `expr` with `.label("
 because that just ends up making something that is no longer useful or informative:
 
 ```
-expressions.p.parse("")
+expressions.parser.parse("")
 (line 1, column 1):
   unexpected end of input
   expected expression
@@ -346,18 +346,18 @@ work with this parser, here is the full code of the finished product. Obviously,
 wider parser!
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.errors.combinator._
 
 object lexer {
-    import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+    import parsley.character.{digit, whitespace, string, item, endOfLine}
     import parsley.combinator.{manyUntil, skipMany, eof}
 
     private def symbol(str: String): Parsley[String] = attempt(string(str))
     private implicit def implicitSymbol(s: String): Parsley[String] = symbol(s)
 
-    private val lineComment = "//" *> manyUntil(anyChar, endOfLine.label("end of comment"))
-    private val multiComment = "/*" *> manyUntil(anyChar, "*/".label("end of comment"))
+    private val lineComment = "//" *> manyUntil(item, endOfLine.label("end of comment"))
+    private val multiComment = "/*" *> manyUntil(item, "*/".label("end of comment"))
     private val comment = (lineComment <|> multiComment).label("comment")
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
@@ -405,7 +405,7 @@ own error messages, but let's suppose we wanted to write some of its functionali
 cook up a string literal parser, supporting some (limited) escape sequences.
 
 ```scala
-import parsley.Parsley, Parsley.LazyParsley
+import parsley.Parsley
 import parsley.implicits.character.charLift
 import parsley.combinator.{many, between, choice}
 import parsley.character._
@@ -697,13 +697,16 @@ trait ErrorBuilder[Err] {
     def raw(item: String): Raw
     def named(item: String): Named
     val endOfInput: EndOfInput
+
+    def unexpectedToken(cs: Iterable[Char], amountOfInputParserWanted: Int, lexicalError: Boolean): Token
 }
 ```
 
 The two attributes `numLinesBefore` and `numLinesAfter` are used by the Parsley internals to decide
 how many raw lines of input both before and after the problematic line to provide to `lineInfo`. In
 a pinch, overriding these values from `DefaultErrorBuilder` is a quick way of changing how specific
-your errors are to other lines in the input. All of the other methods in the `ErrorBuilder` will make
+your errors are to other lines in the input. The `unexpectedToken` method is
+special, but I'll leave a discussion of this to another page. All of the other methods in the `ErrorBuilder` will make
 use of the refined results from the methods above.
 
 I hope that, by this point, you have a reasonable idea of how this system all ties together. But, if
@@ -740,7 +743,7 @@ So, how is the builder implemented? Well, we are going to make a subclass that e
 and proceed from there. We'll start with the stub implementation and fill each in from there:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = ???
 
     type Position
@@ -784,13 +787,15 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
 }
 ```
 
-Right, the first task is to work out what each of the types should be. Let's start by identifying
+Quickly note the addition of `with tokenextractors.MatchParserDemand` in the
+declaration line: this is used to provide the implementation of `unexpectedToken` for us, for more information see "Advanced Error Messages".
+The first task is to work out what each of the types should be. Let's start by identifying
 the components of the error message we _don't_ need and set their type to `Unit`. This provides a
 trivial implementation of the relevant methods: they just return `()`. The error format we defined
 didn't require any line info, or the source file:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     ...
 
     type Source = Unit
@@ -811,7 +816,7 @@ Well, the constructor for `TestError` requires `(Int, Int)` and `TestErrorLines`
 fill in some more types, and the definition of `format` can just invoke the constructor:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = TestError(pos, lines)
 
     type Position = (Int, Int)
@@ -852,7 +857,7 @@ type Messages = Set[String]
 Great, let's fill those types in as well as the, again straightforward, implementation:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     ...
 
     override def pos(line: Int, col: Int): Position = (line, col)
@@ -884,7 +889,7 @@ like `Item = TestErrorItem` and this is the identity function. In a similar vein
 and this can be the identity function too.
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     override def combineMessages(alts: Seq[Message]): Messages = alts.toSet
 
     ...
@@ -926,7 +931,7 @@ Happily, `TestErrorItem` has three subtypes called `TestRaw`, `TestNamed`, and `
 these will match up nicely! The three relevant methods can just invoke the constructors:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     override def combineExpectedItems(alts: Set[Item]): ExpectedItems = alts
 
     ...
@@ -951,7 +956,7 @@ class TestErrorBuilder extends ErrorBuilder[TestError] {
 Phew! Let's take a look at the finished result:
 
 ```scala
-class TestErrorBuilder extends ErrorBuilder[TestError] {
+class TestErrorBuilder extends ErrorBuilder[TestError] with tokenextractors.MatchParserDemand {
     override def format(pos: Position, source: Source, lines: ErrorInfoLines): TestError = TestError(pos, lines)
 
     type Position = (Int, Int)
@@ -1003,7 +1008,7 @@ Well, we can either define an implicit value like `implicit val eb: ErrorBuilder
 and then using `parser.parse` will automatically use that value if its in scope, or we
 can provide one explicitly by writing something like `parser.parse(input)(new TestErrorBuilder)`.
 If there is no `ErrorBuilder` implicitly in scope, Scala is smart enough to go and fetch the one Parsley
-defines, which maps to a `DefaultErrorBuilder <: ErrorBuilder[String]`, which is what we've been
+defines, which maps to a `DefaultErrorBuilder <: ErrorBuilder[String] with tokenextractors.TillNextWhitespace`, which is what we've been
 relying on so far in this wiki.
 
 So what do errors look like if we are using this new `ErrorBuilder`?
@@ -1052,6 +1057,7 @@ TestError((1, 5),
 
 Cool! Hopefully seeing these examples side-by-side helps settle any last issues you have.
 
+<!--
 ## Revisions
 As one final note on this subject, I want to point out that the discussion above was tailored at
 Parsley 3, using `revisions.Revision2`. What on earth is `revisions.Revision2`?! It's a little trick
@@ -1115,3 +1121,4 @@ come up much in practice anyhow: it's basically a form of dependency-injection a
 **Basically, when you implement an `ErrorBuilder` of your own, consider mixing in the most recent
 `Revision` to protect yourself against any changes I want to make to the API: if you do this, your
 code won't break no matter what I decide to do!**
+-->
