@@ -1,21 +1,18 @@
-_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. In this release, the entire `token` package was reworked, so very little of this page still applies._
-
 In the previous post, we saw the basic principles behind handling whitespace in a transparent manner.
 To remind ourselves of what we ended up lets pick up where we left off:
 
 ```scala
-import parsley.Parsley, Parsley._
-import parsley.character.{digit, whitespace, string, anyChar, endOfLine}
+import parsley.Parsley, Parsley.attempt
+import parsley.character.{digit, whitespace, string, item, endOfLine}
 import parsley.combinator.{manyUntil, skipMany, eof}
 import parsley.expr.{precedence, Ops, InfixL, Prefix}
 import parsley.errors.combinator.ErrorMethods //for hide
 
 object lexer {
     private def symbol(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
-    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
-    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val lineComment = symbol("//") *> manyUntil(item, endOfLine)
+    private val multiComment = symbol("/*") *> manyUntil(item, symbol("*/"))
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
@@ -26,12 +23,12 @@ object lexer {
     val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
-        implicit def implicitToken(s: String): Parsley[String] = lexeme(symbol(s))
+        implicit def implicitSymbol(s: String): Parsley[String] = lexeme(symbol(s))
     }
 }
 
 object expressions {
-    import lexer.implicits.implicitToken
+    import lexer.implicits.implicitSymbol
     import lexer.{number, fully}
 
     private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
@@ -53,7 +50,7 @@ abstract syntax tree.
 
 ```scala
 object expressions {
-    import lexer.implicits.implicitToken
+    import lexer.implicits.implicitSymbol
     import lexer.{number, fully, identifier}
     // for now, assume that `identifier` is just 1 or more alpha-numeric characters
 
@@ -125,31 +122,31 @@ identifier:
 
 ```scala
 import parsley.errors.combinator.ErrorMethods //for filterOut
-import parsley.combinator.some
-import parsley.character.alphaNum
+import parsley.character.{letterOrDigit, stringOfSome}
 
-val identifier = lexeme(attempt(some(alphaNum).map(_.mkString).filterOut {
+// `stringOfSome(letter)` is loosely equivalent to `some(letter).map(_.mkString)`
+val identifier = token(stringOfSome(letterOrDigit).filterOut {
     case v if keywords(v) => s"keyword $v may not be used as an identifier"
-}))
+})
 ```
 
 The `filterOut` combinator takes a `PartialFunction` from the parser's result to `String`. If
 the partial function is defined for its input, that produces the error message that the parser
 fails with. Notice that I've been very careful to make sure the filter happens _inside_ the
-scope of the `attempt` combinator. If we do read an identifier and then rule it out because its
+scope of the `token` combinator. If we do read an identifier and then rule it out because its
 a keyword, we want the ability to backtrack. Filtering after the input has been irrevocably consumed will mean this parser fails more strongly than it should.
 
 Next we'll tackle the keywords, using the handy `notFollowedBy` combinator that was briefly
 referenced in the very first post:
 
 ```scala
-def keyword(k: String): Parsley[Unit] = token(k *> notFollowedBy(alphaNum))
+def keyword(k: String): Parsley[Unit] = token(string(k) *> notFollowedBy(letterOrDigit))
 ```
 
 Again, notice that I've been very careful to perform the negative-lookahead within the scope of
 the `token` so that we can backtrack if necessary (indeed, it's likely that a valid
 alternative was an identifier!). Additionally, we also need to ensure that whitespace isn't
-read _before_ we try and check for the `alphaNum`, otherwise `negate x` would _also_ fail, so that's
+read _before_ we try and check for the `letterOrDigit`, otherwise `negate x` would _also_ fail, so that's
 another reason to keep it within `token`.
 
 Finally, let's look at how operator is dealt with. It's a bit trickier, and in this case is
@@ -157,17 +154,19 @@ meaningless, because all of our operators are single character and don't form va
 each other. But it will be useful to discuss anyway:
 
 ```scala
-import parsley.combinator.attemptChoice
+import parsley.character.strings
 
-// This is a little inefficient, but the `strings` combinator will one day get an upgrade to
-// remove any backtracking!
-def strings(strs: String*) = attemptChoice(strs.map(string): _*)
-
-def operator(op: String): Parsley[Unit] =
-    token(op *> notFollowedBy(strings(operators.collect {
+def operator(op: String): Parsley[Unit] = {
+    val biggerOps = operators.collect {
         case biggerOp if biggerOp.startsWith(op)
                       && biggerOp > op => biggerOp.substring(op.length)
-    }.toSeq: _*)))
+    }.toList
+    biggerOps match {
+        case Nil => lexeme(symbol(op)).void
+        // strings requires one non-varargs argument
+        case biggerOp :: biggerOps => token(string(op) *> notFollowedBy(strings(biggerOp, biggerOps: _*)))
+    }
+}
 ```
 
 Let's unpack what's going on here: first we read the op as normal, then we ensure that it's
@@ -182,14 +181,14 @@ So, the question is, what do we do with our new found combinators? We could just
 the rest of the parser as they are, but that leaves room for error if we forget, or miss out,
 any of the replacements. And, in addition, we lose the nice string literal syntax we've made
 good use of until this point. So, a better solution would be to change our definition of
-`implicitToken`:
+`implicitSymbol`:
 
 ```scala
 object implicits {
-    implicit def implicitToken(s: String): Parsley[Unit] = {
+    implicit def implicitSymbol(s: String): Parsley[Unit] = {
         if (keywords(s))       keyword(s)
         else if (operators(s)) operator(s)
-        else                   void(lexeme(symbol(s)))
+        else                   lexeme(symbol(s)).void
     }
 }
 ```
@@ -207,46 +206,52 @@ Exactly as desired! Here is our new `lexer` object with all the changes incorpor
 
 ```scala
 object lexer {
+    val keywords = Set("negate")
+    val operators = Set("*", "+", "-")
+
     private def symbol(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
-    private def strings(strs: String*) = attemptChoice(strs.map(string): _*)
-
-    private val keywords = Set("negate")
-    private val operators = Set("*", "+", "-")
-
-    private val lineComment = "//" *> manyUntil(anyChar, endOfLine)
-    private val multiComment = "/*" *> manyUntil(anyChar, "*/")
+    private val lineComment = symbol("//") *> manyUntil(item, endOfLine)
+    private val multiComment = symbol("/*") *> manyUntil(item, symbol("*/"))
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
-
-    private def keyword(k: String): Parsley[Unit] = token(k *> notFollowedBy(alphaNum))
-    private def operator(op: String): Parsley[Unit] =
-        token(op *> notFollowedBy(strings(operators.collect {
-            case biggerOp if biggerOp.startsWith(op)
-                          && biggerOp > op => biggerOp.substring(op.length)
-            }.toSeq: _*)))
 
     private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
     private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
     def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
     val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
-    val identifier = token(some(alphaNum).map(_.mkString).filterOut {
+
+    val identifier = token(stringOfSome(letterOrDigit).filterOut {
         case v if keywords(v) => s"keyword $v may not be used as an identifier"
     })
 
+    def keyword(k: String): Parsley[Unit] = token(string(k) *> notFollowedBy(letterOrDigit))
+
+    def operator(op: String): Parsley[Unit] = {
+        val biggerOps = operators.collect {
+            case biggerOp if biggerOp.startsWith(op)
+                          && biggerOp > op => biggerOp.substring(op.length)
+        }.toList
+        biggerOps match {
+            case Nil => lexeme(symbol(op)).void
+            case biggerOp :: biggerOps => token(string(op) *> notFollowedBy(strings(biggerOp, biggerOps: _*)))
+        }
+    }
+
     object implicits {
-        implicit def implicitToken(s: String): Parsley[Unit] = {
+        implicit def implicitSymbol(s: String): Parsley[Unit] = {
             if (keywords(s))       keyword(s)
             else if (operators(s)) operator(s)
-            else                   void(lexeme(symbol(s)))
+            else                   lexeme(symbol(s)).void
         }
     }
 }
 ```
 
 ## Using `token.LanguageDef` and `token.Lexer`
+_This section is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. In this release, the entire `token` package was reworked, so this doesn't apply._
+
 Whilst everything we have done above is nice and instructive, in practice all this work is
 already done for us with `token.Lexer`. By providing a suitable `token.LanguageDef`, we can
 get a whole bunch of combinators for dealing with tokens for free. Some of these are very
@@ -260,7 +265,7 @@ power and change up our `lexer` object one last time:
 
 object lexer {
     import parsley.token.{LanguageDef, Lexer, Predicate, Parser}
-    import parsley.character.{alphaNum, isWhitespace}
+    import parsley.character.{letterOrDigit, isWhitespace}
     import parsley.combinator.eof
     val lang = LanguageDef.plain.copy(
         commentLine = "//",
@@ -270,7 +275,7 @@ object lexer {
         operators = Set("*", "+", "-"),
         identStart = Predicate(_.isLetterOrDigit),
         // The above is preferred, but just to illustrate Parser works too
-        identLetter = Parser(alphaNum),
+        identLetter = Parser(letterOrDigit),
         space = Predicate(isWhitespace)
     )
     val lexer = new Lexer(lang)

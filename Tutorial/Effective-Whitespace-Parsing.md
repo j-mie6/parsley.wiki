@@ -132,10 +132,9 @@ import parsley.errors.combinator.ErrorMethods //for hide
 
 object lexer {
     private def symbol(str: String): Parsley[String] = attempt(string(str))
-    private implicit def implicitSymbol(tok: String): Parsley[String] = symbol(tok)
 
-    private val lineComment = "//" *> manyUntil(item, endOfLine)
-    private val multiComment = "/*" *> manyUntil(item, "*/")
+    private val lineComment = symbol("//") *> manyUntil(item, endOfLine)
+    private val multiComment = symbol("/*") *> manyUntil(item, symbol("*/"))
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
@@ -146,12 +145,12 @@ object lexer {
     val number = token(digit.foldLeft1[Int](0)((n, d) => n * 10 + d.asDigit))
 
     object implicits {
-        implicit def implicitToken(s: String): Parsley[String] = lexeme(symbol(s)) // or `lexeme(token(string(s)))
+        implicit def implicitSymbol(s: String): Parsley[String] = lexeme(symbol(s)) // or `lexeme(token(string(s)))
     }
 }
 
 object expressions {
-    import lexer.implicits.implicitToken
+    import lexer.implicits.implicitSymbol
     import lexer.{number, fully}
 
     private lazy val atom: Parsley[Int] = "(" *> expr <* ")" <|> number
