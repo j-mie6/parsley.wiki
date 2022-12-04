@@ -1,5 +1,7 @@
 _This page is work-in-progress, but now accurately describes the situation in `parsley-4.0.0`._
 
+<!-- TODO: I want a discussion here about lazy and strict positions, that's a very important thing to discuss! -->
+
 ## Main Classes and Packages
 In Parsley, everything resides within the `parsley` package, and the major entry point is
 [`parsley.Parsley`](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/Parsley.html).

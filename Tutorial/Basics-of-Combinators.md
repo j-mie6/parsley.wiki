@@ -9,7 +9,7 @@ your own, you can parse straight into the desired type.
 
 ### Contents
 * [Part I: Basic Combinators and Sequencing](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#part-i-basic-combinators-and-sequencing)
-  * [What ties `char` and `anyChar` together](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#what-ties-char-and-anychar-together)
+  * [What ties `char` and `item` together](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#what-ties-char-and-anychar-together)
   * [Changing the result type](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#changing-the-result-type)
   * [Putting the pieces together: Building `string`](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#putting-the-pieces-together-building-string)
   * [Part I takewaways](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators#takeaways)
@@ -32,9 +32,9 @@ with regex, this would match the pattern `(.)`.
 
 ```scala
 import parsley.Parsley
-import parsley.character.anyChar
+import parsley.character.item
 
-val p: Parsley[Char] = anyChar
+val p: Parsley[Char] = item
 p.parse("a") // returns Success('a')
 p.parse("1") // returns Success('1')
 p.parse("")  // returns Failure(..)
@@ -44,13 +44,13 @@ The `Parsley` type is the type of parsers. The type parameter `Char` here repres
 the parser will return when it has been executed using `parse(input)`. Soon we will see an
 example with a different type. Parsers, when executed, return a `Result[Err, A]` for whatever `A` the
 parser returned: this is one of `Success` containing the value or `Failure` containing an error
-message of type `Err` (by default this is `String`). This is the basic workflow when using parsers. The `anyChar` parser will read any single
+message of type `Err` (by default this is `String`). This is the basic workflow when using parsers. The `item` parser will read any single
 character, no matter what (so long as there is one to read). It isn't particularly useful though,
 so lets match specific characters instead and parse _two_ of them this time. The regex for this
 would be `(ab)`.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.char
 
 val ab: Parsley[(Char, Char)] = char('a') <~> char('b')
@@ -59,11 +59,9 @@ ab.parse("ab") // returns Success(('a', 'b'))
 ab.parse("a") // returns Failure(..)
 ```
 
-A few new things have appeared in this new example. Firstly, notice that, unlike before, we are
-now importing `Parsley._`, which enables the operators on parsers (to understand why this is, you
-can read [Understanding the API](https://github.com/j-mie6/Parsley/wiki/Understanding-the-API)).
-The `char` combinator is also new: given a specific character it will parse that character only.
-We'll see how you can define this and `anyChar` in terms of another, more general, combinator soon.
+A few new things have appeared in this new example.
+The `char` combinator is new: given a specific character it will parse that character only.
+We'll see how you can define this and `item` in terms of another, more general, combinator soon.
 Notice that the type of `ab` is no longer just a `Parsley[Char]`, but a `Parsley[(Char, Char)]`:
 this is due to the `<~>` combinator with the following type (in a psuedo-syntax, for simplicity).
 
@@ -87,8 +85,8 @@ results. These are more commonly known as `*>` and `<*`, but they are otherwise 
 whatever resonates more strongly with you. We'll see soon how we can define them in terms of `<~>`
 to get a sense of how combinators can be built up in terms of more primitive ones.
 
-### What ties `char` and `anyChar` together
-We've seen both `char` and `anyChar` can be used to read characters, there is, however, a more
+### What ties `char` and `item` together
+We've seen both `char` and `item` can be used to read characters, there is, however, a more
 primitive one which can be used to implement them both. This combinator is called `satisfy` and
 has the following type:
 
@@ -96,7 +94,7 @@ has the following type:
 def satisfy(predicate: Char => Boolean): Parsley[Char]
 
 def char(c: Char): Parsley[Char] = satisfy(_ == c)
-val anyChar: Parsley[Char] = satisfy(_ => true)
+val item: Parsley[Char] = satisfy(_ => true)
 ```
 
 The combinator `satisfy` takes a function, and will read a character when the predicate returns
@@ -131,7 +129,7 @@ more useful. Let's see a couple of examples of this in action! Firstly, let's su
 our `digit` combinator from before to return an `Int` instead of a `Char`...
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.satisfy
 
 val digit: Parsley[Int] = satisfy(_.isDigit).map(_.asDigit)
@@ -191,7 +189,7 @@ exactly. Here are a couple more examples to help you get your head around everyt
 far:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.character.{char, string}
 
 (string("abc") <* char('d')).parse("abcd") // returns Success("abc")
@@ -204,7 +202,7 @@ a Scala string is not `List[Char]` but is the Java `String`. This makes it a lit
 implement, since we'll have to convert a `List[Char]` into a `String` at the end, with `map`.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 
 def string(str: String): Parsley[String] = {
     def helper(cs: List[Char]): Parsley[List[Char]] = ???
@@ -220,7 +218,7 @@ The first step is to consider how to handle the empty string. For this we need a
 combinator called `pure`, which reads no input and returns what's given to it:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.pure
 
 // def pure[A](x: A): Parsley[A]
 // pure(7).parse("") returns Success(7)
@@ -235,7 +233,7 @@ empty list into a parser that returns the empty list. We'll follow that same sha
 `<::>`!
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.pure
 import parsley.character.char
 
 def helper(cs: List[Char]): Parsley[List[Char]] = cs match {
@@ -288,7 +286,7 @@ From now on, I'm going to use some syntactic sugar from `parsley.implicits` so I
 write `char` or `string`.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.charLift
 
 val aOrB = 'a' <|> 'b'
@@ -307,7 +305,7 @@ Let's carry on reinforcing the connections with what we've seen so far, and see 
 and branching interact:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.{charLift, stringLift}
 
 val p = 'a' *> ("a" <|> "bc") <* 'd'
@@ -326,7 +324,7 @@ basically reads a bunch of characters in sequence, one after the other. Let's se
 we put longer strings inside the branches:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.stringLift
 
 val p = "abc" <|> "def" <|> "dead"
@@ -341,7 +339,7 @@ to this is fairly simple, but I want to illustrate how we can make steps towards
 problem ourselves using the combinators found in `parsley.debug`:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.stringLift
 import parsley.debug._
 
@@ -418,7 +416,7 @@ as keeping parsers efficient. The "best" solution to this problem is to change o
 to remove the common leading string of the last two alternatives like so:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.{charLift, stringLift}
 
 val p = "abc" <|> ("de" *> ('f' #> "def" <|> "ad" #> "dead"))
@@ -444,7 +442,7 @@ first consumed input before failing. That is to say it doesn't _backtrack_. Ther
 combinator that permits backtracking to happen, called `attempt`. Let's see it in action:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.implicits.character.stringLift
 import parsley.debug._
 
@@ -483,8 +481,7 @@ _wrong_, but it can make the error messages worse, and also excessive backtracki
 the time complexity of the parser significantly. If you know that if a branch consumes input and
 fails then its alternatives wouldn't succeed either, then you shouldn't be using `attempt`. It is
 also useful to make a specific sub-parser behave as if it were indivisible: think reading
-keywords, which are all or nothing. The `token` combinator can be useful for this and is found
-in `parsley.character`.
+keywords, which are all or nothing.
 
 ### Lookahead
 Usually, a good ordering of your alternatives is most of what you need to write a functioning parser
@@ -494,15 +491,16 @@ with the `eof` combinator is an example of negative look-ahead. There are two co
 this, which we'll explore now:
 
 ```scala
-import parsley.Parsley, Parsley._
-import parsley.character.anyChar
+import parsley.Parsley, Parsley.{notFollowedBy, lookAhead}
+import parsley.character.item
+import parsley.combinator.eof
 import parsley.implicits.character.stringLift
 import parsley.debug._
 
 // def lookAhead[A](p: Parsley[A]): Parsley[A]
 // def notFollowedBy(p: Parsley[_]): Parsley[Unit]
 
-val eof = notFollowedBy(anyChar)
+val eof = notFollowedBy(item)
 val abcOnly = "abc" <* eof
 
 abcOnly.parse("abc") // returns Success("abc")
@@ -595,14 +593,14 @@ implemented with everything we've seen so far. You can find them all, and many m
 `parsley.combinator`.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.combinator.{many, some, optional, eof}
 import parsley.implicits.character.{charLift, stringLift}
 import parsley.implicits.combinator.voidImplicitly
-import parsley.character.{noneOf, oneOf, anyChar}
+import parsley.character.{noneOf, oneOf, item}
 
 // regex .at
-val r1: Parsley[Unit] = anyChar *> "at"
+val r1: Parsley[Unit] = item *> "at"
 
 // regex [hc]at
 val r2: Parsley[Unit] = oneOf('h', 'c') *> "at"
@@ -614,7 +612,7 @@ val r3: Parsley[Unit] = noneOf('h', 'c') *> "at"
 val r4: Parsley[Unit] = oneOf('h', 'c') *> "at" *> eof
 
 // regex s.*
-val r5: Parsley[Unit] = 's' *> many(anyChar)
+val r5: Parsley[Unit] = 's' *> many(item)
 
 // regex [hc]?at
 val r6: Parsley[Unit] = optional(oneOf('h', 'c')) *> "at"
@@ -656,7 +654,7 @@ with regex:
 comes to mind...):
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.charLift
 import parsley.combinator.{skipMany, eof}
 
@@ -831,7 +829,7 @@ However, I'll make the inefficient parser first, as it has the simpler translati
 less efficient) and will give a sense of how the solution works out.
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley, Parsley.attempt
 import parsley.implicits.character.stringLift
 import parsley.implicits.lift.Lift2
 import parsley.implicits.zipped.Zipped2
@@ -840,8 +838,8 @@ val or = (x: Boolean, y: Boolean) => x || y
 
 //      <expr>                ::=                <term>   '||' <expr>   | <term>
 lazy val expr: Parsley[Boolean] = attempt(or.lift(term <* "||", expr)) <|> term
-//      <term>                ::=         <not>   '&&' <term>                  | <not>
-lazy val term: Parsley[Boolean] = attempt((not <* "&&", term).zipped(_ && _)) <|> not
+//      <term>                ::=         <not> '&&'   <term>                  | <not>
+lazy val term: Parsley[Boolean] = attempt((not, "&&" *> term).zipped(_ && _)) <|> not
 //      <not>                ::= '!'   <not>         | <atom>
 lazy val not: Parsley[Boolean] = "!" *> not.map(!_) <|> atom
 // <atom> ::= 'true'          |  'false'           |   '('   <expr>   ')'
@@ -872,7 +870,7 @@ is not ideal because of the heavy backtracking implied by the use of `attempt`. 
 said, is to implement the second grammar. This is, as we'll see, a little tricker:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import parsley.implicits.character.stringLift
 import parsley.implicits.lift.Lift2
 import parsley.combinator.option
@@ -937,7 +935,7 @@ need to try reading yet more `p`s, so this is an indication of recursion creepin
 in mind, let's see the definition:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 
 // many p = p <:> many p <|> pure []
 def many[A](p: =>Parsley[A]): Parsley[List[A]] = {
@@ -955,7 +953,7 @@ recursive parsers by now. What might seem a bit strange, however, is why I creat
 the first place. You may be tempted to write something like this instead:
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 
 def many[A](p: =>Parsley[A]): Parsley[List[A]] = (p <::> many(p)) </> Nil
 ```
