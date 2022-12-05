@@ -1,5 +1,3 @@
-_This page is out-of-date, and describes the situation in `parsley-3.x.y` and not `parsley-4.0.0`. Much of the content remains the same, but some individual things may be incorrect._
-
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
 deceptively simple looking language, but is actually a minefield of ambiguous parses and the
@@ -72,62 +70,60 @@ As it turns out, lexing Haskell in Parsley is particularly easy: the `Lexer` cla
 with the Haskell specification!
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 
 object lexer {
-    import parsley.token.{Lexer, Predicate, LanguageDef}
-    import parsley.character.{alphaNum, upper, lower, newline}
-    import parsley.combinator.{many, option, eof}
-    import parsley.implicits.character.{stringLift, charLift}
-    import parsley.implicits.zipped.Zipped3
-    import parsley.errors.combinator.ErrorMethods
-
-    private val haskell = LanguageDef.plain.copy(
-        commentStart = "{-",
-        commentEnd = "-}",
-        commentLine = "--",
-        nestedComments = true,
-        keywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
-        operators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==",
-                        "/=", ":", "++", "+", "-", "*", "/", "^", "."),
-        identLetter = Predicate(c => c.isLetterOrDigit || c == '_' || c == '\''),
-        space = Predicate(c => c == ' ' || c == '\t') // No newlines!
+    import parsley.token.Lexer
+    import parsley.token.descriptions.{LexicalDesc, NameDesc, SymbolDesc, SpaceDesc, numeric, text}
+    import parsley.token.predicate.{Unicode, Basic}
+    import parsley.character.newline
+    private val haskellDesc = LexicalDesc(
+        NameDesc.plain.copy(
+            identifierStart = Unicode(c => Character.isLetter(c) || c == '_'),
+            identifierLetter = Unicode(c => Character.isLetterOrDigit(c) || c == '_' || c == '\''),
+        ),
+        SymbolDesc.plain.copy(
+            hardKeywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
+            hardOperators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==", "/=", ":", "++", "+", "-", "*", "/", "^", "."),
+        ),
+        numeric.NumericDesc.plain.copy(
+            octalExponentDesc = numeric.ExponentDesc.NoExponents,
+            binaryExponentDesc = numeric.ExponentDesc.NoExponents,
+        ),
+        text.TextDesc.plain.copy(
+            escapeSequences = text.EscapeDesc.haskell,
+        ),
+        SpaceDesc.plain.copy(
+            commentStart = "{-",
+            commentEnd = "-}",
+            commentLine = "--",
+            nestedComments = true,
+            space = Basic(c => c == ' ' || c == '\t'),
+        )
     )
 
-    private val lexer = new Lexer(haskell)
+    private val lexer = new Lexer(haskellDesc)
 
-    private val identifierTail = many(alphaNum <|> '_')
-    private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).zipped {
-        (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
-    }
-    val CON_ID = idMaker(upper)
-    val VAR_ID = idMaker(lower).filterOut {
-        case k if haskell.keywords(k) => s"keyword $k cannot be used as an identifier"
-    }
-    val INTEGER = lexer.natural
-    val FLOAT = lexer.float
-    val INT_OR_FLOAT = lexer.naturalOrFloat
-    val STRING = lexer.stringLiteral
-    val CHAR = lexer.charLiteral
+    val CON_ID = lexer.lexeme.names.identifier(Basic(_.isUpper))
+    val VAR_ID = lexer.lexeme.names.identifier(Basic(_.isLower))
+    val INTEGER = lexer.lexeme.numeric.natural.number
+    val FLOAT = lexer.lexeme.numeric.positiveReal.number
+    val INT_OR_FLOAT = lexer.lexeme.numeric.unsignedCombined.number
+    // Strictly speaking, Haskell files are probably encoded as UTF-8, but this
+    // is not supported by Parsley _yet_
+    val STRING = lexer.lexeme.text.string.fullUtf16
+    val CHAR = lexer.lexeme.text.character.fullUtf16
 
-    val NEWLINE = void(lexer.lexeme(newline))
+    val NEWLINE = lexer.lexeme(newline).void
 
-    def fully[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: Parsley[A]) = lexer.fully(p)
 
-    object implicits {
-        implicit def implicitToken(s: String): Parsley[Unit] = {
-            if (haskell.keywords(s))       lexer.keyword(s)
-            else if (haskell.operators(s)) lexer.maxOp(s)
-            else                           void(lexer.symbol_(s))
-        }
-    }
+    val implicits = lexer.lexeme.symbol.implicits
 }
 ```
 The only tricky bit here is identifiers. Ideally, we can make a distinction between so-called
-constructor ids and variable ids. Also, the `'` character is only available on the end of an
-identifier. I've made a `idMaker` combinator to deal with this, which first builds an
-identifier of the correct type and then, like usual, verifies it isn't a keyword (in the
-lowercase case only, all Haskell keywords are lowercase). I've exposed `INT_OR_FLOAT` to our interface here, since it prevents any backtracking required by `INTEGER | FLOAT`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
+constructor ids and variable ids: this is done by using the `identifier` combinator, which
+refines what the first letter of the identifier is allowed to be. I've exposed `INT_OR_FLOAT` to our interface here, since it prevents any backtracking required by `INTEGER | FLOAT`. Also seen here, is the `NEWLINE` token, which we will use in the parser to deliberate delimit newlines, but still
 ensure it consumes whitespace! The reason I have picked the shouty-case names is to mimic how tokens sometimes look in grammars. This is purely stylistic, but will help us distinguish between parts of our parser and the primitives of our lexer.
 
 ## The AST + _Parser Bridge_ Pattern
@@ -231,10 +227,10 @@ object ast {
     case class ListLit(xs: List[Expr]) extends Term
 
     trait Literal extends Term with PatNaked
-    case class HsInt(x: Int) extends Literal
+    case class HsInt(x: BigInt) extends Literal
     case class HsString(s: String) extends Literal
-    case class HsChar(c: Char) extends Literal
-    case class HsDouble(x: Double) extends Literal
+    case class HsChar(c: Int) extends Literal
+    case class HsDouble(x: BigDecimal) extends Literal
 }
 ```
 
@@ -256,54 +252,14 @@ the same file. We could get around this by creating a separate bridge objects an
 importing the AST in the parser object, but for simplicity I won't do that here and the bridge
 constructors will be in the companion objects of the AST nodes. Note that, when an AST node is
 already a `case object`, we can't give it a companion object, so this forms a good candidate to just
-extend `ParserSingletonBridge`. Since Parsley does not define the generic bridge traits I'll again
-leave them here:
-
-```scala
-trait ParserSingletonBridge[+A] {
-    def con: A
-    def <#(op: =>Parsley[_]): Parsley[A] = op #> con
-}
-
-trait ParserSingletonBridgePos[+A] {
-    def con(pos: (Int, Int)): A
-    def <#(op: =>Parsley[_]): Parsley[A] = pos.map(this.con(_)) <* op
-}
-
-trait ParserBridge1[-A, +B] extends ParserSingletonBridge[A => B] {
-    def apply(x: A): B
-    def apply(x: =>Parsley[A]): Parsley[B] = x.map(con)
-    override final def con: A => B = this.apply(_)
-}
-
-trait ParserBridge2[-A, -B, +C] extends ParserSingletonBridge[(A, B) => C] {
-    def apply(x: A, y: B): C
-    def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] = (x, y).lazyZipped(con)
-    override final def con: (A, B) => C = this.apply(_, _)
-}
-
-// and ParserBridge3 and ParserBridge4
-
-trait ParserBridgePos1[-A, +B] extends ParserSingletonBridgePos[A => B] {
-    def apply(x: A)(pos: (Int, Int)): B
-    def apply(x: =>Parsley[A]): Parsley[B] = pos <**> x.map(this.apply(_) _)
-    override final def con(pos: (Int, Int)): A => B = this.apply(_)(pos)
-}
-
-trait ParserBridgePos2[-A, -B, +C] extends ParserSingletonBridgePos[(A, B) => C] {
-    def apply(x: A, y: B)(pos: (Int, Int)): C
-    def apply(x: =>Parsley[A], y: =>Parsley[B]): Parsley[C] =
-        pos <**> (x, y).lazyZipped(this.apply(_, _) _)
-    override final def con(pos: (Int, Int)): (A, B) => C = this.apply(_, _)(pos)
-}
-
-// and ParserBridgePos3 and ParserBridgePos4
-```
+extend `ParserSingletonBridge`. We won't encode position information into the tree for this example,
+so the `parsley.genericbridges` implementation will be used from now on.
 
 Just to re-iterate how these generic bridge traits work, here are the companion objects
 for the operators that form the expression hierarchy:
 
 ```scala
+import parsley.genericbridges._
 object WeakApp extends ParserBridge2[Expr, Expr1, Expr]
 object Or extends ParserBridge2[Expr2, Expr1, Expr1]
 object And extends ParserBridge2[Expr3, Expr2, Expr2]
@@ -330,24 +286,20 @@ There's, again, nothing much to see here:
 * The operators have to be careful to upcast to their super-type: otherwise the precedence table
   will complain that we can't produce, say, `Or`s from just an `Expr2` on its own. `Expr2 <: Expr1`, not a subtype of `Or`!
 
-In addition to the generic bridge traits we've already seen, I also want to introduce two more:
+In addition to the generic bridge traits we've already seen, I also want to introduce one more
+(also implemented by `genericbridges`):
 
 ```scala
 trait ParserBridge0[A] extends ParserSingletonBridge[A] { this: A =>
     override final def con: A = this
 }
-
-trait ParserBridgePos0[+A] extends ParserSingletonBridgePos[A] {
-    def apply()(pos: (Int, Int)): A
-    override final def con(pos: (Int, Int)): A = this.apply()(pos)
-}
 ```
 
-These are designed to reduce the boilerplate for "true singletons"
+This is designed to reduce the boilerplate for "true singletons"
 in the grammar, of which there are some for this parser. This requires an obscure feature
 from Scala called a "self-type", which allows for a trait to specify what kind of classes or
-traits it must be mixed into. In this case, when a class `Foo` extends `ParserBridgePos0[Foo]`,
-this satisfies `ParserBridgePos0[A]` requirement that the type it is mixed into (in this case `Foo`)
+traits it must be mixed into. In this case, when a class `Foo` extends `ParserBridge0[Foo]`,
+this satisfies `ParserBridge0[A]` requirement that the type it is mixed into (in this case `Foo`)
 is a subtype of `A` (`Foo <: Foo` trivially). This will be useful for a few nodes within the AST,
 namely:
 
@@ -392,10 +344,10 @@ object TupleCon extends ParserBridge1[Int, TupleCon]
 object ParensVal extends ParserBridge1[Expr, ParensVal]
 object TupleLit extends ParserBridge[List[Expr], TupleLit]
 object ListLit extends ParserBridge1[List[Expr], ListLit]
-object HsInt extends ParserBridge1[Int, HsInt]
+object HsInt extends ParserBridge1[BigInt, HsInt]
 object HsString extends ParserBridge1[String, HsString]
-object HsChar extends ParserBridge1[Char, HsChar]
-object HsDouble extends ParserBridge [Double, HsDouble]
+object HsChar extends ParserBridge1[Int, HsChar]
+object HsDouble extends ParserBridge [BigDecimal, HsDouble]
 object Data extends ParserBridge3[ConId, List[VarId], List[Con], Data]
 object Con extends ParserBridge2[ConId, List[TyAtom], Con]
 object Decl extends ParserBridge2[VarId, Type, Decl]
@@ -437,7 +389,7 @@ object parser {
     import parsley.combinator.{sepBy, sepBy1}
 
     import lexer._
-    import implicits.implicitToken
+    import implicits.implicitSymbol
     import ast._
 
     private def count1(p: =>Parsley[_]): Parsley[Int] = p.foldLeft1(0)((n, _) => n + 1)
@@ -465,7 +417,7 @@ use of the `sepBy` and `sepBy1` combinators to handle the comma separated values
 a list. Notice that there are three instances of backtracking _alone_ in this parser. Tuple
 constructions (like `(,,,)`), parenthesised values, and tuple literals all share the `(` token. That
 being said, so does `()`, but there it's been treated as a single atomic token by our
-`implicitToken`, so no backtracking required at the branching level. As I said, this could get
+`implicitSymbol`, so no backtracking required at the branching level. As I said, this could get
 expensive, so we will re-visit it later. The same crops up with `FLOAT` and `INTEGER`, which may
 also overlap with each other: again, we will re-visit this later and use the `FLOAT_OR_INT` token
 instead. To deal with the number of `,` representing the arity of a tuple constructor operator, I've
@@ -857,9 +809,9 @@ first:
 
 ```scala
 /*
-val INTEGER: Parsley[Int] = lexer.natural
-val FLOAT: Parsley[Double] = lexer.float
-val INT_OR_FLOAT: Parsley[Either[Int, Double]] = lexer.naturalOrFloat
+val INTEGER = lexer.lexeme.numeric.natural.number
+val FLOAT = lexer.lexeme.numeric.positiveReal.number
+val INT_OR_FLOAT = lexer.lexeme.numeric.unsignedCombined.number
 */
 private val `<literal>` = attempt(HsDouble(FLOAT)) <|> HsInt(INTEGER) <|> HsString(STRING) <|> HsChar(CHAR)
 ```
@@ -870,8 +822,8 @@ use of it to remove this `attempt`. Our first thought might be to make a bridge 
 accomodate either of them, and that would be a fine idea:
 
 ```scala
-object HsIntOrDouble extends ParserBridge1[Either[Int, Double], Literal] {
-    def apply(x: Either[Int, Double]): Literal = x.fold(HsInt, HsDouble)
+object HsIntOrDouble extends ParserBridge1[Either[BigInt, BigDecimal], Literal] {
+    def apply(x: Either[BigInt, BigDecimal]): Literal = x.fold(HsInt, HsDouble)
 }
 
 private val `<literal>` = HsIntOrDouble(INT_OR_FLOAT) <|> HsString(STRING) <|> HsChar(CHAR)
@@ -1250,7 +1202,7 @@ and AST.
 <p>
 
 ```scala
-import parsley.Parsley, Parsley._
+import parsley.Parsley
 import scala.language.implicitConversions
 
 object genericbridges {
@@ -1374,10 +1326,10 @@ object ast {
     case class ListLit(xs: List[Expr]) extends Term
 
     trait Literal extends Term with PatNaked
-    case class HsInt(x: Int) extends Literal
+    case class HsInt(x: BigInt) extends Literal
     case class HsString(s: String) extends Literal
-    case class HsChar(c: Char) extends Literal
-    case class HsDouble(x: Double) extends Literal
+    case class HsChar(c: Int) extends Literal
+    case class HsDouble(x: BigDecimal) extends Literal
 
     // Bridges
     object WeakApp extends ParserBridge2[Expr, Expr1, Expr]
@@ -1446,8 +1398,8 @@ object ast {
         }
     }
 
-    object HsIntOrDouble extends ParserBridge1[Either[Int, Double], Literal] {
-        def apply(x: Either[Int, Double]): Literal = x.fold(HsInt, HsDouble)
+    object HsIntOrDouble extends ParserBridge1[Either[BigInt, BigDecimal], Literal] {
+        def apply(x: Either[BigInt, BigDecimal]): Literal = x.fold(HsInt, HsDouble)
     }
 
     object PatAppIfNonEmpty extends ParserBridge2[PatCon, List[PatNaked], PatParen] {
@@ -1459,54 +1411,57 @@ object ast {
 }
 
 object lexer {
-    import parsley.token.{Lexer, Predicate, LanguageDef}
-    import parsley.character.{alphaNum, upper, lower, newline}
-    import parsley.combinator.{many, option, eof}
-    import parsley.implicits.character.{stringLift, charLift}
-    import parsley.implicits.zipped.Zipped3
-    import parsley.errors.combinator._
-    private val haskell = LanguageDef.plain.copy(
-        commentStart = "/*",
-        commentEnd = "*/",
-        commentLine = "//",
-        nestedComments = true,
-        keywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
-        operators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==", "/=", ":", "++", "+", "-", "*", "/", "^", "."),
-        identLetter = Predicate(c => c.isLetterOrDigit || c == '_' || c == '\''),
-        space = Predicate(c => c == ' ' || c == '\t') // No newlines!
+    import parsley.token.Lexer
+    import parsley.token.descriptions.{LexicalDesc, NameDesc, SymbolDesc, SpaceDesc, numeric, text}
+    import parsley.token.predicate.{Unicode, Basic}
+    import parsley.character.newline
+    private val haskellDesc = LexicalDesc(
+        NameDesc.plain.copy(
+            identifierStart = Unicode(c => Character.isLetter(c) || c == '_'),
+            identifierLetter = Unicode(c => Character.isLetterOrDigit(c) || c == '_' || c == '\''),
+        ),
+        SymbolDesc.plain.copy(
+            hardKeywords = Set("if", "then", "else", "data", "where", "let", "in", "case", "of"),
+            hardOperators = Set("$", "||", "&&", "<", "<=", ">", ">=", "==", "/=", ":", "++", "+", "-", "*", "/", "^", "."),
+        ),
+        numeric.NumericDesc.plain.copy(
+            octalExponentDesc = numeric.ExponentDesc.NoExponents,
+            binaryExponentDesc = numeric.ExponentDesc.NoExponents,
+        ),
+        text.TextDesc.plain.copy(
+            escapeSequences = text.EscapeDesc.haskell,
+        ),
+        SpaceDesc.plain.copy(
+            commentStart = "{-",
+            commentEnd = "-}",
+            commentLine = "--",
+            nestedComments = true,
+            space = Basic(c => c == ' ' || c == '\t'),
+        )
     )
 
-    private val lexer = new Lexer(haskell)
+    private val lexer = new Lexer(haskellDesc)
 
-    private val identifierTail = many(alphaNum <|> '_')
-    private def idMaker(leading: Parsley[Char]) = (leading, identifierTail, many('\'')).zipped {
-        (first, middle, primes) => s"$first${middle.mkString}${primes.mkString}"
-    }
-    val CON_ID = lexer.lexeme(idMaker(upper))
-    val VAR_ID = lexer.lexeme(idMaker(lower).filterOut {
-        case k if haskell.keywords(k) => s"keyword $k cannot be used as an identifier"
-    })
-    val INT_OR_FLOAT = lexer.naturalOrFloat
-    val STRING = lexer.stringLiteral
-    val CHAR = lexer.charLiteral
+    val CON_ID = lexer.lexeme.names.identifier(Basic(_.isUpper))
+    val VAR_ID = lexer.lexeme.names.identifier(Basic(_.isLower))
+    val INT_OR_FLOAT = lexer.lexeme.numeric.unsignedCombined.number
+    // Strictly speaking, Haskell files are probably encoded as UTF-8, but this
+    // is not supported by Parsley _yet_
+    val STRING = lexer.lexeme.text.string.fullUtf16
+    val CHAR = lexer.lexeme.text.character.fullUtf16
 
-    val NEWLINE = void(lexer.lexeme(newline))
+    val NEWLINE = lexer.lexeme(newline).void
 
-    def fully[A](p: Parsley[A]): Parsley[A] = lexer.whiteSpace *> p <* eof
+    def fully[A](p: Parsley[A]) = lexer.fully(p)
 
-    object implicits {
-        implicit def implicitToken(s: String): Parsley[Unit] = {
-            if (haskell.keywords(s))       lexer.keyword(s)
-            else if (haskell.operators(s)) lexer.maxOp(s)
-            else                           void(lexer.symbol_(s))
-        }
-    }
+    val implicits = lexer.lexeme.symbol.implicits
 }
 
 object parser {
     import lexer._
-    import implicits.implicitToken
+    import implicits.implicitSymbol
     import ast._
+    import parsley.Parsley.attempt
     import parsley.combinator.{sepBy, sepBy1, many, some, option, skipMany, skipSome, sepEndBy}
     import parsley.expr.{precedence, InfixL, InfixR, Prefix, NonAssoc, SOps, Atoms, chain}
     import parsley.errors.ErrorBuilder
