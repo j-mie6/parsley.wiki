@@ -16,9 +16,9 @@ object lexer {
     private val comment = lineComment <|> multiComment
     private val skipWhitespace = skipMany(whitespace <|> comment).hide
 
-    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
-    def fully[A](p: =>Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
+    private def lexeme[A](p: Parsley[A]): Parsley[A] = p <* skipWhitespace
+    private def token[A](p: Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    def fully[A](p: Parsley[A]): Parsley[A] = skipWhitespace *> p <* eof
 
     val number = token(digit.foldLeft1[BigInt](0)((n, d) => n * 10 + d.asDigit))
 

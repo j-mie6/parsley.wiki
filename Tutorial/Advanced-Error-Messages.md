@@ -25,8 +25,8 @@ circumstances. In fact, let's revisit the `identifier` parser we made when we di
 object lexer {
     private val keywords = Set("while", "then", "else")
 
-    private def lexeme[A](p: =>Parsley[A]): Parsley[A] = p <* skipWhitespace
-    private def token[A](p: =>Parsley[A]): Parsley[A] = lexeme(attempt(p))
+    private def lexeme[A](p: Parsley[A]): Parsley[A] = p <* skipWhitespace
+    private def token[A](p: Parsley[A]): Parsley[A] = lexeme(attempt(p))
 
     val identifier =
         token {
