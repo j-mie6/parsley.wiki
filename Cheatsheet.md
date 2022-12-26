@@ -1,9 +1,7 @@
-<!-- TODO: Need to be clearer about the strict positions in here -->
-
 Until you're more comfortable using parser combinators and have a sense for how to piece things
 together, the sheer choice can be daunting. This page is designed to help bridge this gap by
 bringing attention to some of the more common and useful combinators, as well as a few common idioms
-for getting stuff done
+for getting stuff done.
 
 ### Contents
 * [Quick Documentation](https://github.com/j-mie6/Parsley/wiki/Cheatsheet#quick-documentation)
@@ -19,18 +17,21 @@ as well as their use.
 
 ### Basic Combinators
 These are the basic combinators for combining smaller parsers into bigger parsers, or adjusting their
-results.
+results. These combinators are sometimes lazy in their arguments, which is
+denoted here by the regular _by-name_ (`=>A`) syntax. If an argument is
+strict, it means that it will be parsed immediately on entry to the combinator
+before any input can be consumed.
 
 | Combinator          | Type                                                             | Use                                                                                             | Pronounciation    |
 |---------------------|------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|-------------------|
 | `pure(_)`           | `A => Parsley[A]`                                                | return a value of type `A` without parsing anything.                                            | "pure"            |
-| `_ *> _` / `_ ~> _` | `(Parsley[A], Parsley[B]) => Parsley[B]`                         | sequence two parsers, returning the result of the **second**.                                   | "then"            |
-| `_ <* _` / `_ <~ _` | `(Parsley[A], Parsley[B]) => Parsley[A]`                         | sequence two parsers, returning the result of the **first**.                                    | "then discard"    |
-| `_.map(_)`          | `(Parsley[A], A => B) => Parsley[B]`                             | use a function to change the result of a parser.                                                | "map"             |
-| `_ <#> _`           | `(A => B, Parsley[A]) => Parsley[B]`                             | use a function to change the result of a parser.                                                | "map"             |
+| `_ *> _` / `_ ~> _` | `(Parsley[A], =>Parsley[B]) => Parsley[B]`                         | sequence two parsers, returning the result of the **second**.                                   | "then"            |
+| `_ <* _` / `_ <~ _` | `(Parsley[A], =>Parsley[B]) => Parsley[A]`                         | sequence two parsers, returning the result of the **first**.                                    | "then discard"    |
+| `_.map(_)`          | `(Parsley[A], A => B) => Parsley[B]`                             | use a function to change the result of a parser.                                              | "map"             |
+| `_ <#> _`           | `(A => B, Parsley[A]) => Parsley[B]`                             | use a function to change the result of a parser. _Requires `import parsley.extension.HaskellStyleMap`_                                                | "map"             |
 | `_ #> _`            | `(Parsley[A], B) => Parsley[B]`                                  | replace the result of a parser with a fixed value.                                              | "as"              |
-| `liftN(_, .., _)`   | `((A1, .., An) => B, Parsley[A1], .., Parsley[An]) => Parsley[B]`| use a function to combine the results of *n* parsers, sequencing them all together.             | "lift n" |
-| `_ <\|> _`          | `(Parsley[A], Parsley[A]) => Parsley[A]`                         | try one parser, and if it fails *without consuming input* try the second                        | "or"              |
+| `liftN(_, .., _)`   | `((A1, A2, .., An) => B, Parsley[A1], =>Parsley[A2], .., =>Parsley[An]) => Parsley[B]`| use a function to combine the results of *n* parsers, sequencing them all together.             | "lift n" |
+| `_ <\|> _`          | `(Parsley[A], =>Parsley[A]) => Parsley[A]`                         | try one parser, and if it fails *without consuming input* try the second                        | "or"              |
 | `attempt(_)`        | `Parsley[A] => Parsley[A]`                                       | perform a parser, but roll-back any consumed input if it fails, use in conjunction with `<\|>`. | "attempt"         |
 | `lookAhead(_)`      | `Parsley[A] => Parsley[A]`                                       | execute a parser, and roll-back any consumed input if it *succeeded*.                           | "look-ahead"      |
 | `notFollowedBy(_)`  | `Parsley[A] => Parsley[Unit]`                                    | execute a parser, never consuming input: succeed only if the parser fails.                      | "not followed by" |
@@ -50,19 +51,24 @@ These combinators, found in `parsley.character` are useful for dealing with *act
 
 ### Lifty Combinators
 These combinators can all be implemented in terms of `lift2` (see `liftN` above), but are considered useful enough to have
-their own syntax and name.
+their own syntax and name. These combinators are lazy in their arguments (but not receivers),denoted here by the regular _by-name_ (`=>A`) syntax. As such,
+the receiver is parsed first and may consume input, which means the argument
+may contain a recursive position (and must therefore be lazy).
 
 | Combinator          | Type                                                 | Use                                         | Pronounciation    |
 |---------------------|------------------------------------------------------|---------------------------------------------|-------------------|
-| `_ <~> _`           | `(Parsley[A], Parsley[B]) => Parsley[(A, B)]`        | combine the results using `(_, _)`          | "zip"             |
-| `_ <*> _`           | `(Parsley[A => B], Parsley[A]) => Parsley[B]`        | combine the results using `(f, x) => f(x)`. | "ap"              |
-| `_ <**> _`          | `(Parsley[A], Parsley[A => B]) => Parsley[B]`        | combine the results using `(x, f) => f(x)`. | "reverse ap"      |
-| `_ <::> _`          | `(Parsley[A], Parsley[List[A]]) => Parsley[List[A]]` | combine the results using `_ :: _`.         | "cons"            |
+| `_ <~> _`           | `(Parsley[A], =>Parsley[B]) => Parsley[(A, B)]`        | combine the results using `(_, _)`          | "zip"             |
+| `_ <*> _`           | `(Parsley[A => B], =>Parsley[A]) => Parsley[B]`        | combine the results using `(f, x) => f(x)`. | "ap"              |
+| `_ <**> _`          | `(Parsley[A], =>Parsley[A => B]) => Parsley[B]`        | combine the results using `(x, f) => f(x)`. | "reverse ap"      |
+| `_ <::> _`          | `(Parsley[A], =>Parsley[List[A]]) => Parsley[List[A]]` | combine the results using `_ :: _`.         | "cons"            |
 
 ### Composite Combinators
 
 These combinators tackle more common complex tasks. In particular `many` and `some` are **very** important.
-They are all found in `parsley.combinator`.
+They are all found in `parsley.combinator`. These combinators are sometimes lazy in their arguments, which is
+denoted here by the regular _by-name_ (`=>A`) syntax. Care should be taken with
+the combinators with variadic arguments, as they are totally strict, even in
+normally lazy positions: `LazyParsley.unary_~` can be used to restore laziness in these positions.
 
 | Combinator        | Type                                           | Use                                                                                                                                       |
 |-------------------|------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
@@ -72,9 +78,9 @@ They are all found in `parsley.combinator`.
 | `choice(_*)`      | `Parsley[A]* => Parsley[A]`                    | try each of the given parsers in turn until one succeeds: uses `<\|>`.                                                                    |
 | `option(_)`       | `Parsley[A] => Parsley[Option[A]]`             | try a parser, if it succeeds wrap the result in `Some`, and if it fails *without consuming input* return `None`.                          |
 | `optional(_)`     | `Parsley[A] => Parsley[Unit]`                  | optionally parse something (but if it fails, it must not consume input).                                                                  |
-| `sepBy1(_, _)`    | `(Parsley[A], Parsley[_]) => Parsley[List[A]]` | parse one thing separated by another, collecting all the results. Something like comma-separated arguments in a function call.            |
-| `endBy1(_, _)`    | `(Parsley[A], Parsley[_]) => Parsley[List[A]]` | same as above, but the sequence must be ended by the separator again. Something like semi-colon separated statements in C-like languages. |
-| `sepEndBy1(_, _)` | `(Parsley[A], Parsley[_]) => Parsley[List[A]]` | same as above, but the terminal separator is optional. Something like semi-colon separated statements in Scala.                           |
+| `sepBy1(_, _)`    | `(Parsley[A], =>Parsley[_]) => Parsley[List[A]]` | parse one thing separated by another, collecting all the results. Something like comma-separated arguments in a function call.            |
+| `endBy1(_, _)`    | `(Parsley[A], =>Parsley[_]) => Parsley[List[A]]` | same as above, but the sequence must be ended by the separator again. Something like semi-colon separated statements in C-like languages. |
+| `sepEndBy1(_, _)` | `(Parsley[A], =>Parsley[_]) => Parsley[List[A]]` | same as above, but the terminal separator is optional. Something like semi-colon separated statements in Scala.                           |
 
 ## Building Values and ASTs
 
@@ -183,7 +189,8 @@ Num.lift(int)
 
 The `lift` functions work all the way up to 22 arguments (which is a JVM limit). The same goes for
 the `zipped` syntax and `lift` syntax. Don't forget about `<::>` as well as its friends `<~>`,
-`<*>`, and `<**>`! They all provide a concise way of combining things in (common) special cases.
+`<*>`, and `<**>`! They all provide a concise way of combining things in (common) special cases. **Be aware**: the `zipped` syntax, unlike the `liftN` combinators or `lift` syntax, is not lazy in _any_ of its arguments, so care
+may be needed to use `LazyParsley.unary_~` to restore laziness to those arguments that need it.
 
 *A note for Haskellers*: In Scala, curried application is not as favoured as it is in Haskell for
 performance reasons. The classic `f <#> p <*> .. <*> z` pattern that is common in Haskell (normally `(<$>)`)

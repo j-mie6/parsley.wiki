@@ -30,7 +30,7 @@ There are a few modules of note:
   a table of operators in order of precedence. This is _well_ worth a look (this is covered in
   detail in:
   [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers)).
-* [`parsley.expr`
+* [`parsley.token`
   ](https://javadoc.io/doc/com.github.j-mie6/parsley_2.13/latest/parsley/token.html): contains a bunch of functionality for performing common lexing tasks, which is _very_ configurable. These parsers may also be optimised for
   performance.
 
