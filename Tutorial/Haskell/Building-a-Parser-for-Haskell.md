@@ -435,16 +435,16 @@ any associativity in Haskell so I will split them out for digestibility. Without
 
 ```scala
 object parser {
-    import parsley.expr.{precedence, SOps, InfixL, InfixR, NonAssoc, Prefix, Atoms}
+    import parsley.expr.{precedence, SOps, InfixL, InfixR, InfixN, Prefix, Atoms}
     ...
 
     private lazy val `<expr>`: Parsley[Expr] =
         precedence(SOps(InfixL)(WeakApp   <# "$") +:
                    SOps(InfixR)(Or        <# "||") +:
                    SOps(InfixR)(And       <# "&&") +:
-                   SOps(NonAssoc)(Less    <# "<",  LessEqual    <# "<=",
-                                  Greater <# ">",  GreaterEqual <# ">=",
-                                  Equal   <# "==", NotEqual     <# "/=") +:
+                   SOps(InfixN)(Less    <# "<",  LessEqual    <# "<=",
+                                Greater <# ">",  GreaterEqual <# ">=",
+                                Equal   <# "==", NotEqual     <# "/=") +:
                    SOps(InfixR)(Cons      <# ":",  Append       <# "++") +:
                    SOps(InfixL)(Add       <# "+",  Sub          <# "-") +:
                    SOps(Prefix)(Negate    <# "-") +:
@@ -1363,7 +1363,7 @@ object ast {
     object TupleCon extends ParserBridge1[Int, TupleCon]
     object ListLit extends ParserBridge1[List[Expr], ListLit]
     object HsString extends ParserBridge1[String, HsString]
-    object HsChar extends ParserBridge1[Char, HsChar]
+    object HsChar extends ParserBridge1[Int, HsChar]
     object Data extends ParserBridge3[ConId, List[VarId], List[Con], Data]
     object Con extends ParserBridge2[ConId, List[TyAtom], Con]
     object Decl extends ParserBridge1[Type, VarId => Decl] {
@@ -1463,7 +1463,7 @@ object parser {
     import ast._
     import parsley.Parsley.attempt
     import parsley.combinator.{sepBy, sepBy1, many, some, option, skipMany, skipSome, sepEndBy}
-    import parsley.expr.{precedence, InfixL, InfixR, Prefix, NonAssoc, SOps, Atoms, chain}
+    import parsley.expr.{precedence, InfixL, InfixR, Prefix, InfixN, SOps, Atoms, chain}
     import parsley.errors.ErrorBuilder
     import parsley.Result
 
@@ -1513,9 +1513,9 @@ object parser {
         precedence(SOps(InfixL)(WeakApp   <# "$") +:
                    SOps(InfixR)(Or        <# "||") +:
                    SOps(InfixR)(And       <# "&&") +:
-                   SOps(NonAssoc)(Less    <# "<",  LessEqual    <# "<=",
-                                  Greater <# ">",  GreaterEqual <# ">=",
-                                  Equal   <# "==", NotEqual     <# "/=") +:
+                   SOps(InfixN)(Less    <# "<",  LessEqual    <# "<=",
+                                Greater <# ">",  GreaterEqual <# ">=",
+                                Equal   <# "==", NotEqual     <# "/=") +:
                    SOps(InfixR)(Cons      <# ":",  Append       <# "++") +:
                    SOps(InfixL)(Add       <# "+",  Sub          <# "-") +:
                    SOps(Prefix)(Negate    <# "-") +:
