@@ -112,8 +112,8 @@ val sub = (x: Int, y: Int) => x - y
 
 // chain.left1[A](p: Parsley[A], op: Parsley[(A, A) => A]): Parsley[A]
 lazy val expr: Parsley[Int] = chain.left1(term, '+' #> add <|> '-' #> sub)
-val term                    = chain.left1[Int](atom, '*' #> (_ * _))
-val atom                    = '(' *> expr <* ')' <|> number
+lazy val term               = chain.left1[Int](atom, '*' #> (_ * _))
+lazy val atom               = '(' *> expr <* ')' <|> number
 ```
 
 The structure of the parser is roughly the same, however now you'll notice that `expr` and `term`
