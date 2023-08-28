@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/effective-whitespace-parsing*
+
 Previously, in
 [Basics of Combinators](https://github.com/j-mie6/Parsley/wiki/Basics-of-Combinators) and
 [Building Expression Parsers](https://github.com/j-mie6/Parsley/wiki/Building-Expression-Parsers),

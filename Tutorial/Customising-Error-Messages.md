@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/customising-error-messages*
+
 Previously, in
 [Effective Whitespace Parsing](https://github.com/j-mie6/Parsley/wiki/Effective-Whitespace-Parsing)
 we saw how we could extend our parsers to handle whitespace. In this wiki post we'll finally address

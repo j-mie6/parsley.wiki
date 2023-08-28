@@ -1,3 +1,4 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/interlude-1-haskell*
 We've covered a lot of ground in the series so far! I think it's time to take a medium-length
 break and implement a parser for a (somewhat) simplified Haskell from scratch. Haskell is a
 deceptively simple looking language, but is actually a minefield of ambiguous parses and the

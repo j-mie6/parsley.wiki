@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/parser-bridge-pattern*
+
 By this point, we've seen how to effectively build expression parsers, lexers, and how to handle
 whitespace in a clean way. However, something we've not touched on yet is how to encode the position
 information into any data-types produced by our parsers. In fact, the way we can build our results

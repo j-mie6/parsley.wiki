@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/effective-lexing*
+
 In the previous post, we saw the basic principles behind handling whitespace in a transparent manner.
 To remind ourselves of what we ended up lets pick up where we left off:
 

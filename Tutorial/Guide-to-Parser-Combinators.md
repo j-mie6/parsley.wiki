@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/roadmap*
+
 Parsley is a _parser combinator library_.  In contrast to a parser generator library, like
 ANTLR, this allows the users to build their parsers as part of the host language: in this case
 Scala. This brings a huge amount of power to the fingertips of the programmer, but, admittedly,

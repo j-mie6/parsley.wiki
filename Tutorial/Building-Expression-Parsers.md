@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/building-expression-parsers*
+
 Expression parsing is a ubiquitous problem in parsing. It concerns the correct reading of
 operators and values, which are usually organised into precedence and fixities. For the
 purposes of this page a fixity will represent both the fixity _and_ the associativity: infix-left,

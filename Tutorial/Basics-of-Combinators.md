@@ -1,3 +1,5 @@
+*This wiki is now **deprecated**, please consult the new-style wiki here: https://j-mie6.github.io/parsley/guide/basics-of-combinators*
+
 Parsley is a _parser combinator_ library. In contrast to a parser generator library, like ANTLR,
 this allows the users to build their parsers as part of the _host_ language: in this case Scala.
 This is called being an _embedded Domain Specific Language_ or eDSL. Practically, this is useful
